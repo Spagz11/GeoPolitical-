@@ -8,7 +8,7 @@
 import type { Scenario } from '../data';
 import { flowKey, sanctioned, imposeSanctions, liftSanctions, type GameState } from './model';
 
-export type DiploAction = 'visit' | 'aid' | 'deal' | 'condemn' | 'cut' | 'restore' | 'sanction' | 'lift' | 'join' | 'leave';
+export type DiploAction = 'visit' | 'aid' | 'deal' | 'condemn' | 'cut' | 'restore' | 'sanction' | 'embargo' | 'lift' | 'join' | 'leave';
 
 export interface Offer { from: string; kind: 'deal'; expires: number }
 
@@ -87,7 +87,14 @@ export function relationParts(sc: Scenario, st: GameState & { diplo: DiploState 
   for (const t of sc.diplomacy.treaties) if ((t.a === a && t.b === b) || (t.a === b && t.b === a)) blocs.push({ id: t.name, w: t.weight });
   const blocSum = Math.min(50, blocs.reduce((s, x) => s + x.w, 0));
   const sanc = (sanctioned(st, a, b) ? -25 : 0) + (sanctioned(st, b, a) ? -25 : 0);
-  const h = sc.diplomacy.hostilities.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)) || null;
+  let h = sc.diplomacy.hostilities.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)) || null;
+  // A war of 1 Oct 2026 that has since ended in the game: hostile, no longer at war.
+  const wars = (st as { war?: { wars: { attackers: string[]; defenders: string[]; ended?: string }[] } }).war?.wars;
+  if (h?.level === 'war' && wars) {
+    const between = (w: { attackers: string[]; defenders: string[] }) => (w.attackers.includes(a) && w.defenders.includes(b)) || (w.attackers.includes(b) && w.defenders.includes(a));
+    const last = wars.filter(between);
+    if (last.length && last.every((w) => w.ended)) h = { ...h, level: 'hostile', note: `ceasefire since ${last.map((w) => w.ended!).sort().pop()!.slice(0, 7)} after ${h.note.replace(/\.$/, '')}` };
+  }
   const des = sc.diplomacy.designations.find((x) => (x.by === a && x.list.includes(b)) || (x.by === b && x.list.includes(a)));
   const noRel = d.noRel.includes(pair(a, b));
   const trade = Math.round(Math.min(10, (tradeShare(sc, a, b) + tradeShare(sc, b, a)) * 40));
@@ -173,12 +180,15 @@ export function doAction(sc: Scenario, st: GameState & { diplo: DiploState }, ac
     case 'cut': {
       if (!d.noRel.includes(pair(me, target))) d.noRel.push(pair(me, target));
       shift(st, me, target, -20); setCd();
+      // Without embassies, trade shrinks too (MODEL: about 30%).
+      for (const k of [flowKey(me, target), flowKey(target, me)]) { st.flowMods[k] = (st.flowMods[k] ?? 1) * 0.7; st.trade[k] ??= 1; }
       return { ok: true, text: `You broke off diplomatic relations with ${name} and expelled its diplomats.`, tone: 'bad' };
     }
     case 'restore': {
       if (relation(sc, st, me, target) < -55) return { ok: false, text: `${name} refuses to restore relations.`, tone: 'bad' };
       d.noRel = d.noRel.filter((x) => x !== pair(me, target));
       shift(st, me, target, 10); setCd();
+      for (const k of [flowKey(me, target), flowKey(target, me)]) if (st.flowMods[k]) st.flowMods[k] = Math.min(1, st.flowMods[k] / 0.7);
       return { ok: true, text: `You restored diplomatic relations with ${name}.`, tone: 'good' };
     }
     case 'sanction': {
@@ -194,6 +204,14 @@ export function doAction(sc: Scenario, st: GameState & { diplo: DiploState }, ac
       for (const a of allies) shift(st, me, a, -6);
       if (allies.length) res.push(`Its allies (${allies.slice(0, 4).map((x) => sc.countries[x]?.name || x).join(', ')}${allies.length > 4 ? '…' : ''}) are displeased.`);
       return { ok: true, text: res.join(' '), tone: 'bad' };
+    }
+    case 'embargo': {
+      // Full embargo (MODEL: cuts trade both ways by about 90%); upgrades existing sanctions.
+      const had = sanctioned(st, me, target);
+      if (had) had.level = 'comprehensive'; else { imposeSanctions(st, target, 'comprehensive'); shift(st, me, target, -5); }
+      for (const k of [flowKey(me, target), flowKey(target, me)]) st.trade[k] ??= 1;
+      shift(st, me, target, -10);
+      return { ok: true, text: `You imposed a full trade embargo on ${name}. Trade between you falls by about 90% over the coming months.`, tone: 'bad' };
     }
     case 'lift': {
       liftSanctions(st, target);

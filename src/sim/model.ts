@@ -215,7 +215,8 @@ export function createNation(c: Country, sc: Scenario): Nation | null {
   const forces: Partial<Record<ForceKey, number>> = {};
   if (eq) { for (const k of FORCE_KEYS) if (eq[k] !== undefined) forces[k] = eq[k]; prov.forces = 'data'; }
   else { forces.tanks = Math.round(active / 500); forces.aircraft = Math.round(active / 2500); forces.helicopters = Math.round(active / 5000); prov.forces = 'estimate'; } // MODEL
-  const effRate = debtPct > 1 ? (interestPct / debtPct) * 100 : 3;
+  // Interest paid ÷ debt; meaningless for tiny debts (Brunei would get 23%), so those use 3%.
+  const effRate = debtPct > 10 ? clamp((interestPct / debtPct) * 100, 0.3, 25) : 3;
   return {
     code: c.code,
     gdp,
@@ -481,7 +482,6 @@ function stepNation(sc: Scenario, st: GameState, n: Nation, isPlayer: boolean, t
   const prevTrend = b.inflation + (b.inflationNext - b.inflation) * Math.min(1, Math.max(0, t - 1) / 12);
   const gap = n.inflation - prevTrend;
   n.inflation = inflTrend + gap + (gapTarget - gap) * 0.12;
-  n.gdp *= 1 + (n.inflation - inflTrend) / 100 / 12; // nominal effect beyond the IMF path
   if (n.unemployment !== null && b.unemployment !== null) {
     n.unemployment += (b.unemployment - 0.35 * (g - trend) - n.unemployment) * 0.15; // Okun's law (MODEL)
     n.unemployment = Math.max(0.5, n.unemployment);
@@ -490,8 +490,14 @@ function stepNation(sc: Scenario, st: GameState, n: Nation, isPlayer: boolean, t
   // Public finances, monthly. New borrowing is priced at the market yield; the average rate on the
   // debt stock follows over about seven years (MODEL).
   const revenue = (n.gdp * revenuePct(n)) / 100 / 12;
-  const spending = (n.gdp * spendingPct(n)) / 100 / 12;
-  n.debt = Math.max(0, n.debt + spending - revenue);
+  let spending = (n.gdp * spendingPct(n)) / 100 / 12;
+  // Large deficits with almost no debt (Timor-Leste, Kiribati, Brunei) are paid from sovereign
+  // wealth funds, not borrowing (MODEL: the fund covers the starting deficit above 3% of GDP).
+  if (b.deficitPct > 10 && b.debtPct < 30) spending -= (n.gdp * (b.deficitPct - 3)) / 100 / 12;
+  // GDP is kept in 2026 dollars (real growth only), so the debt is deflated by inflation too:
+  // the debt ratio then moves by deficit − debt × (real growth + inflation), as in IMF debt dynamics.
+  // Erosion is capped at 10% a year: high-inflation economies owe much of their debt in dollars.
+  n.debt = Math.max(0, (n.debt + spending - revenue) / Math.pow(1 + clamp(n.inflation, -5, 10) / 100, 1 / 12));
   const yieldNow = marketYield(n), yieldStart = Math.max(0.2, b.policyRate) + SPREAD[b.ratingIdx];
   n.interestRate += (b.interestRate + (yieldNow - yieldStart) - n.interestRate) / 84;
   n.population *= 1 + (0.009 / 12) * (n.gdp > prevGdp ? 1 : 0.8);

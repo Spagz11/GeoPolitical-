@@ -9,7 +9,7 @@
 // and their probabilities are the game's model (MODEL).
 import type { Scenario } from '../data';
 import { relation, membersOf, type DiploState } from './diplomacy';
-import { flowKey, sanctioned, deficitPct, type GameState } from './model';
+import { flowKey, sanctioned, deficitPct, debtPct, type GameState } from './model';
 import { declareWar, warsOf, landPower, makePeace, acceptsPeace, type WarState } from './war';
 
 type St = GameState & { diplo: DiploState; war: WarState };
@@ -58,7 +58,15 @@ export function aiMonth(sc: Scenario, st: St): AiNews[] {
     if (myWars.length) n.targetActive = Math.min(peace * 1.25, Math.max(n.targetActive, n.active * 1.02));
     else if (n.targetActive > peace) n.targetActive = Math.max(peace, n.targetActive * 0.98);
 
-    // 2. Budget repair when debt and deficits run away.
+    // 2. Budget repair when debt and deficits run away (MODEL: governments tighten as debt climbs,
+    //    trimming welfare and administration first, down to 60% of their starting share; they
+    //    loosen again, up to 30% above their starting shares, once debt is well below where it started).
+    const dp = debtPct(n), def = deficitPct(n);
+    if (dp > Math.max(70, n.base.debtPct + 15) && def > 1) {
+      for (const k of ['administration', 'welfare', 'infrastructure'] as const) n.budget[k] = Math.max(n.base.budget[k] * 0.6, n.budget[k] - 0.04);
+    } else if (dp < n.base.debtPct - 10 && def < 0) {
+      for (const k of ['administration', 'welfare', 'infrastructure'] as const) n.budget[k] = Math.min(n.base.budget[k] * 1.3, n.budget[k] + 0.03);
+    }
     if (deficitPct(n) > n.base.deficitPct + 3 && n.ratingIdx > n.base.ratingIdx && n.taxes.vat < n.base.taxes.vat + 4 && Math.random() < 0.15) {
       n.taxes.vat += 1;
       if (big(st, c)) news.push({ text: `${name(sc, c)} raises VAT to ${n.taxes.vat.toFixed(0)}% to rein in its deficit.`, involves: [c], major: false });
@@ -110,8 +118,8 @@ export function aiMonth(sc: Scenario, st: St): AiNews[] {
       if ((w.exhaustion[c] || 0) > 70 && Math.random() < 0.05) {
         const other = w.attackers.includes(c) ? w.defenders : w.attackers;
         if (other.every((o) => acceptsPeace(sc, st, w, o))) {
-          makePeace(st, w, `${name(sc, c)} sued for peace; the front froze.`);
-          news.push({ text: `${w.name} ends: ${name(sc, c)} agrees a ceasefire.`, tone: 'good', involves: [...w.attackers, ...w.defenders], major: true });
+          const moved = makePeace(sc, st, w, `${name(sc, c)} sued for peace; the front froze.`);
+          news.push({ text: `${w.name} ends: ${name(sc, c)} agrees a ceasefire.${moved ? ' ' + moved : ''}`, tone: 'good', involves: [...w.attackers, ...w.defenders], major: true });
         }
       }
     }
@@ -143,8 +151,8 @@ export function answerPeace(sc: Scenario, st: St, warId: number): { ok: boolean;
   if (!w || w.ended) return { ok: false, text: 'That war is over.' };
   const side = w.attackers.includes(st.player) ? w.defenders : w.attackers;
   if (side.every((c) => c === st.player || !st.nations[c] || acceptsPeace(sc, st, w, c))) {
-    makePeace(st, w, 'Peace agreed on the current front lines.');
-    return { ok: true, text: `Peace agreed in the ${w.name}. Front lines freeze where they are.` };
+    const moved = makePeace(sc, st, w, 'Peace agreed on the current front lines.');
+    return { ok: true, text: `Peace agreed in the ${w.name}.${moved ? ' ' + moved : ' No territory changes hands.'}` };
   }
   return { ok: false, text: `${side.map((c) => name(sc, c)).join(', ')} rejected your peace offer.` };
 }

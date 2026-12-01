@@ -60,6 +60,14 @@ export class Globe {
   private regionData: Uint8Array;
   private regionLines: THREE.LineSegments | null = null;
   private regionRings: number[][] = [];
+  // Territory that changed hands in peace settlements: annexed region → new owner. Countries that
+  // gained or lost land get their borders drawn from province outlines instead of Natural Earth admin-0.
+  private owner = new Map<number, string>();
+  private redrawn = new Set<string>();
+  private hiddenControl = new Set<number>();
+  private annexData: Uint8Array;
+  private annexPalette: THREE.DataTexture;
+  private edges: Map<string, { ri: number[]; a: number; b: number }> | null = null;
   private tiles: TileLayer;
   private labels: CanvasRenderingContext2D;
   private ringsByUnit: number[][] = [];
@@ -79,7 +87,7 @@ export class Globe {
   readonly attribution = IMAGERY.attribution;
 
   constructor(private canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement, private sc: Scenario, private theme: GlobeTheme, private ev: GlobeEvents) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: false });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: false, stencil: true });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.labels = labelCanvas.getContext('2d')!;
     const g = sc.geo;
@@ -176,33 +184,46 @@ export class Globe {
     rmesh.renderOrder = 2;
     rmesh.frustumCulled = false;
     this.scene.add(rmesh);
+    // Annexed regions: solid fill in the new owner's colour. They mark the stencil buffer so the
+    // old country's overlay is not drawn underneath (the land overlay skips marked pixels).
+    this.annexData = new Uint8Array(RPW * RPH * 4);
+    this.annexPalette = new THREE.DataTexture(this.annexData, RPW, RPH, THREE.RGBAFormat);
+    this.annexPalette.magFilter = this.annexPalette.minFilter = THREE.NearestFilter;
+    const amat = new THREE.ShaderMaterial({
+      uniforms: { uPalette: { value: this.annexPalette }, uPW: { value: RPW }, uPH: { value: RPH } },
+      vertexShader: `attribute float aUnit; varying float vUnit;
+        void main(){ vUnit = aUnit; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader: `uniform sampler2D uPalette; uniform float uPW; uniform float uPH; varying float vUnit;
+        void main(){
+          float u = floor(vUnit + 0.5);
+          vec4 c = texture2D(uPalette, vec2((mod(u, uPW) + 0.5) / uPW, (floor(u / uPW) + 0.5) / uPH));
+          if (c.a < 0.5 / 255.0) discard; // not annexed
+          gl_FragColor = vec4(c.rgb, c.a);
+        }`,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
+    });
+    const amesh = new THREE.Mesh(rgeo, amat);
+    amesh.renderOrder = 1.5;
+    amesh.frustumCulled = false;
+    this.scene.add(amesh);
+    Object.assign(this.landMat, { stencilWrite: true, stencilWriteMask: 0, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc });
     const rnR = rg.ringTable.length / 4;
     for (let r = 0; r < rnR; r++) (this.regionRings[rg.ringTable[4 * r + 2]] ||= []).push(r);
 
     // ---- Borders (countries) and front lines (control areas)
     const nR = g.ringTable.length / 4;
-    const bpts: number[] = [], fpts: number[] = [];
-    for (let r = 0; r < nR; r++) {
-      const start = g.ringTable[4 * r], count = g.ringTable[4 * r + 1], unit = g.ringTable[4 * r + 2];
-      (this.ringsByUnit[unit] ||= []).push(r);
-      const out = sc.units[unit].status === 'control' ? fpts : bpts;
-      for (let k = 0; k < count; k++) {
-        const a = start + k, b = start + ((k + 1) % count);
-        const p = toXYZ(g.ringCoords[2 * a], g.ringCoords[2 * a + 1], R_LINE), q = toXYZ(g.ringCoords[2 * b], g.ringCoords[2 * b + 1], R_LINE);
-        out.push(p.x, p.y, p.z, q.x, q.y, q.z);
-      }
-    }
-    const lines = (pts: number[], color: string, opacity: number, order: number) => {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      const m = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+    for (let r = 0; r < nR; r++) (this.ringsByUnit[g.ringTable[4 * r + 2]] ||= []).push(r);
+    const lines = (color: string, opacity: number, order: number) => {
+      const m = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
       m.renderOrder = order;
       m.frustumCulled = false;
       this.scene.add(m);
       return m;
     };
-    this.borders = lines(bpts, theme.border, 0.7, 3);
-    this.fronts = lines(fpts, theme.front, 0.95, 4);
+    this.borders = lines(theme.border, 0.7, 3);
+    this.fronts = lines(theme.front, 0.95, 4);
+    this.buildBorders();
 
     // Pick order: control areas first, then smallest units, so enclaves win.
     this.pickOrder = sc.units.map((_, i) => i).sort((a, b) => sc.units[b].layer - sc.units[a].layer);
@@ -288,10 +309,98 @@ export class Globe {
     this.dirty = true;
   }
 
+  /** Who owns each annexed region (region index → country), and control areas no longer shown. */
+  setTerritory(owner: Record<number, string>, hiddenControl: number[]) {
+    this.owner = new Map(Object.entries(owner).map(([k, v]) => [Number(k), v]));
+    this.redrawn = new Set();
+    for (const [ri, c] of this.owner) { this.redrawn.add(c); this.redrawn.add(this.sc.regions[ri].country); }
+    this.hiddenControl = new Set(hiddenControl);
+    this.buildBorders();
+    if (this.selected) this.select(this.selected);
+    this.dirty = true;
+  }
+  /** Fill annexed regions in their new owner's style (colour and opacity per country). */
+  paintTerritory(style: (code: string) => [string, number]) {
+    const tmp = new THREE.Color();
+    this.annexData.fill(0);
+    for (const [ri, c] of this.owner) {
+      const [col, a] = style(c);
+      tmp.set(col);
+      this.annexData[4 * ri] = Math.round(tmp.r * 255); this.annexData[4 * ri + 1] = Math.round(tmp.g * 255);
+      this.annexData[4 * ri + 2] = Math.round(tmp.b * 255); this.annexData[4 * ri + 3] = Math.max(1, Math.round(Math.max(0, Math.min(1, a)) * 255));
+    }
+    this.annexPalette.needsUpdate = true;
+    this.dirty = true;
+  }
+  regionOwner(ri: number) { return this.owner.get(ri) ?? this.sc.regions[ri].country; }
+
+  /** Region edges keyed by their two end points; shared edges list both regions. */
+  private regionEdges() {
+    if (this.edges) return this.edges;
+    const g = this.sc.regionGeo, m = new Map<string, { ri: number[]; a: number; b: number }>();
+    const key = (i: number) => `${Math.round(g.ringCoords[2 * i] * 1e4)},${Math.round(g.ringCoords[2 * i + 1] * 1e4)}`;
+    const nR = g.ringTable.length / 4;
+    for (let r = 0; r < nR; r++) {
+      const start = g.ringTable[4 * r], count = g.ringTable[4 * r + 1], ri = g.ringTable[4 * r + 2];
+      for (let j = 0; j < count; j++) {
+        const a = start + j, b = start + ((j + 1) % count);
+        const ka = key(a), kb = key(b);
+        if (ka === kb) continue;
+        const k = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+        const e = m.get(k);
+        if (e) { if (!e.ri.includes(ri)) e.ri.push(ri); } else m.set(k, { ri: [ri], a, b });
+      }
+    }
+    return (this.edges = m);
+  }
+  /** Segments along region edges where `keep(ownerA, ownerB)` holds (ownerB null on coasts). */
+  private regionSegments(keep: (a: string, b: string | null) => boolean, r = R_LINE) {
+    const g = this.sc.regionGeo, pts: number[] = [];
+    for (const e of this.regionEdges().values()) {
+      const a = this.regionOwner(e.ri[0]), b = e.ri.length > 1 ? this.regionOwner(e.ri[1]) : null;
+      if (!keep(a, b)) continue;
+      const p = toXYZ(g.ringCoords[2 * e.a], g.ringCoords[2 * e.a + 1], r), q = toXYZ(g.ringCoords[2 * e.b], g.ringCoords[2 * e.b + 1], r);
+      pts.push(p.x, p.y, p.z, q.x, q.y, q.z);
+    }
+    return pts;
+  }
+  private buildBorders() {
+    const g = this.sc.geo, bpts: number[] = [], fpts: number[] = [];
+    this.sc.units.forEach((u, unit) => {
+      const control = u.status === 'control';
+      if (control ? this.hiddenControl.has(unit) : this.redrawn.has(u.country)) return;
+      const out = control ? fpts : bpts;
+      for (const r of this.ringsByUnit[unit] || []) {
+        const start = g.ringTable[4 * r], count = g.ringTable[4 * r + 1];
+        for (let k = 0; k < count; k++) {
+          const a = start + k, b = start + ((k + 1) % count);
+          const p = toXYZ(g.ringCoords[2 * a], g.ringCoords[2 * a + 1], R_LINE), q = toXYZ(g.ringCoords[2 * b], g.ringCoords[2 * b + 1], R_LINE);
+          out.push(p.x, p.y, p.z, q.x, q.y, q.z);
+        }
+      }
+    });
+    // Countries whose land changed: borders and coasts from province outlines. Borders with
+    // unaffected countries are left to those countries' own admin-0 lines.
+    if (this.redrawn.size) bpts.push(...this.regionSegments((a, b) => b === null ? this.redrawn.has(a) : a !== b && this.redrawn.has(a) && this.redrawn.has(b)));
+    for (const [m, pts] of [[this.borders, bpts], [this.fronts, fpts]] as const) {
+      m.geometry.dispose();
+      m.geometry = new THREE.BufferGeometry();
+      m.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    }
+  }
+
   select(code: string | null) {
     this.selected = code;
     if (this.selBorders) { this.scene.remove(this.selBorders); this.selBorders.geometry.dispose(); this.selBorders = null; }
-    if (code) {
+    if (code && this.redrawn.has(code)) {
+      const pts = this.regionSegments((a, b) => (a === code) !== (b === code), R_LINE * 1.000001);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      this.selBorders = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: this.theme.selectBorder, transparent: true, depthWrite: false }));
+      this.selBorders.renderOrder = 5;
+      this.selBorders.frustumCulled = false;
+      this.scene.add(this.selBorders);
+    } else if (code) {
       const g = this.sc.geo, pts: number[] = [];
       this.sc.units.forEach((u, ui) => {
         if (u.country !== code || u.status === 'control') return;
@@ -447,6 +556,37 @@ export class Globe {
   }
 
   // ---- Picking ----------------------------------------------------------------------------------
+  /** Inside region `ri`'s rings (even-odd over outer rings and holes)? */
+  private inRegion(ri: number, lon: number, lat: number) {
+    const g = this.sc.regionGeo, b = this.sc.regions[ri].bbox;
+    if (lon < b[0] - 0.01 || lon > b[2] + 0.01 || lat < b[1] - 0.01 || lat > b[3] + 0.01) return false;
+    let inside = false;
+    for (const r of this.regionRings[ri] || []) {
+      const start = g.ringTable[4 * r], count = g.ringTable[4 * r + 1];
+      for (let i = 0, j = count - 1; i < count; j = i++) {
+        const xi = g.ringCoords[2 * (start + i)], yi = g.ringCoords[2 * (start + i) + 1];
+        const xj = g.ringCoords[2 * (start + j)], yj = g.ringCoords[2 * (start + j) + 1];
+        if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+    }
+    return inside;
+  }
+  private pickCountry(px: number, py: number): { code: string | null; ui: number | null } {
+    const ndc = new THREE.Vector2((px / this.w) * 2 - 1, -(py / this.h) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    if (this.owner.size && ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), 1), hit)) {
+      const [lon, lat] = toLonLat(hit);
+      for (const [ri, c] of this.owner) if (this.inRegion(ri, lon, lat)) return { code: c, ui: null };
+    }
+    const ui = this.pick(px, py);
+    if (ui !== null && this.hiddenControl.has(ui)) {
+      // A control area that a peace settlement replaced: the country underneath.
+      return { code: this.sc.units[ui].country, ui: null };
+    }
+    return { code: ui === null ? null : this.sc.units[ui].country, ui };
+  }
   private pick(px: number, py: number): number | null {
     const ndc = new THREE.Vector2((px / this.w) * 2 - 1, -(py / this.h) * 2 + 1);
     const ray = new THREE.Raycaster();
@@ -526,8 +666,8 @@ export class Globe {
         if (now - lastTap < 300) { this.zoom(0.5); lastTap = 0; }
         else {
           lastTap = now;
-          const ui = this.pick(p.x, p.y);
-          this.ev.onPick(ui === null ? null : this.sc.units[ui].country, ui);
+          const { code, ui } = this.pickCountry(p.x, p.y);
+          this.ev.onPick(code, ui);
         }
       }
       if (performance.now() - lastMove.t > 80) { this.vLon = this.vLat = 0; }

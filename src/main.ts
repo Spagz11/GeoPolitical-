@@ -11,7 +11,7 @@ import {
   initDiplomacy, diplomacyMonth, relationParts, relation, relationLabel, doAction, cooldownLeft, aidAmount, dealChance, joinChance,
   answerOffer, tariffReaction, membersOf, orgsOf, JOINABLE, shiftRelation, type DiploAction,
 } from './sim/diplomacy';
-import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
+import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, annexedArea, ownerOf, settle, settlementText, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
 import { aiMonth, answerPeace } from './sim/ai';
 import { initUnsc, unscMonth, bindUnsc, councilMembers, presidency, isPermanent, tableDraft, memberVote, type Vote, type DraftKind } from './sim/unsc';
 import { FORCE_KEYS, type ForceKey } from './data';
@@ -140,11 +140,15 @@ function dataColor(code: string): string | null {
 function unitStyle(i: number): [string, number] {
   const u = sc.units[i];
   if (u.control) {
+    if (settledControl.has(i)) return ['#000000', 0]; // replaced by a peace settlement
     const k = CONTROL_STYLE[u.control.kind];
     const hl = focusArea === u.id;
     return [css(k[0]), mapMode === 'political' || mapMode === 'conflict' ? (hl ? 0.85 : 0.6) : 0.35];
   }
-  const code = u.country;
+  return countryStyle(u.country);
+}
+/** Colour and opacity of a country in the current map mode. */
+function countryStyle(code: string): [string, number] {
   if (mapMode === 'political') {
     if (st && code === st.player) return [css('--accent'), code === globe.selected ? 0.24 : 0.16];
     if (code === globe.selected) return ['#ffffff', 0.22];
@@ -164,7 +168,32 @@ function unitStyle(i: number): [string, number] {
   const c = dataColor(code);
   return c ? [c, code === globe.selected ? 0.9 : 0.72] : [css('--nodata'), 0.45];
 }
-function recolor() { globe.paint(unitStyle); }
+function recolor() { globe.paint(unitStyle); globe.paintTerritory(countryStyle); }
+/** Control areas of 1 Oct 2026 that a peace settlement has since replaced (unit indexes). */
+let settledControl = new Set<number>();
+let territoryKey = '';
+/** Push annexed regions and settled control areas to the globe when they change. */
+function syncTerritory() {
+  if (!st) return;
+  const owner = st.war.owner || {};
+  const settledWars = st.war.wars.filter((w) => w.ended && w.ceded);
+  const hidden: number[] = [];
+  sc.units.forEach((u, i) => {
+    const k = u.control;
+    if (!k?.claimant) return;
+    if (settledWars.some((w) => {
+      const sides = [w.attackers, w.defenders];
+      const mine = sides.find((x) => x.includes(k.claimant!));
+      return mine && (k.controller ? sides.some((x) => x !== mine && x.includes(k.controller!)) : true);
+    })) hidden.push(i);
+  });
+  const key = JSON.stringify(owner) + hidden.join(',');
+  if (key === territoryKey) return;
+  territoryKey = key;
+  settledControl = new Set(hidden);
+  globe.setTerritory(owner, hidden);
+  recolor();
+}
 /** Tell the globe how much of the screen the panels cover. */
 function updateInsets() {
   if (!globe) return;
@@ -349,9 +378,11 @@ function econCard(code: string): string {
   const fl = sc.trade.flows[code];
   let partners = '';
   if (fl) {
-    const top = Object.keys(fl).map((b) => ({ b, v: st ? exportsTo(sc, st, code, b) + exportsTo(sc, st, b, code) : fl[b][0] + fl[b][1] })).sort((a, b) => b.v - a.v).slice(0, 5);
-    partners = `<div><h3>Main trading partners</h3><div class="chips">${top.map((x) => `<button data-focus="${x.b}">${flagImg(sc.countries[x.b], '')}${esc(sc.countries[x.b]?.name || x.b)} · ${money(x.v)}</button>`).join('')}</div>
-      <p class="src">Goods trade, UN Comtrade ${sc.trade.reporters[code]?.year ?? ''}${sc.trade.reporters[code]?.mirror ? ' (from partners\' reports)' : ''}</p></div>`;
+    const top = Object.keys(fl).map((b) => ({ b, v: st ? exportsTo(sc, st, code, b) + exportsTo(sc, st, b, code) : fl[b][0] + fl[b][1], v0: fl[b][0] + fl[b][1] })).sort((a, b) => b.v - a.v).slice(0, 5);
+    const chg = (x: { v: number; v0: number }) => { const d = x.v0 ? x.v / x.v0 - 1 : 0; return Math.abs(d) >= 0.05 ? ` <span class="${d < 0 ? 'down' : 'up'}">${d < 0 ? '↓' : '↑'}${Math.round(Math.abs(d) * 100)}%</span>` : ''; };
+    const changed = st && top.some((x) => Math.abs(x.v / (x.v0 || 1) - 1) >= 0.05);
+    partners = `<div><h3>Main trading partners${st ? ' now' : ''}</h3><div class="chips">${top.map((x) => `<button data-focus="${x.b}">${flagImg(sc.countries[x.b], '')}${esc(sc.countries[x.b]?.name || x.b)} · ${money(x.v)}${st ? chg(x) : ''}</button>`).join('')}</div>
+      <p class="src">Goods trade, UN Comtrade ${sc.trade.reporters[code]?.year ?? ''}${sc.trade.reporters[code]?.mirror ? ' (from partners\' reports)' : ''}${changed ? '; changes since then (↑↓) are game model' : ''}</p></div>`;
   }
   const sanc = st ? [...new Set(st.sanctions.filter((s) => s.target === code).map((s) => s.by))] : [...new Set(sc.economy.policy.sanctions.filter((s) => s.target === code).flatMap((s) => s.by))];
   const sancHtml = sanc.length ? `<p class="note"><b>Under sanctions from:</b> ${sanc.map((x) => esc(sc.countries[x]?.name || x)).join(', ')}.</p>` : '';
@@ -474,7 +505,7 @@ function tradeView(): string {
       return `<div class="partner"><button class="pname" data-focus="${q.b}">${flagImg(sc.countries[q.b], '')}<b>${esc(sc.countries[q.b]?.name || q.b)}</b></button>
         <div class="bars"><i class="x" style="width:${(q.x / max) * 100}%"></i><i class="m" style="width:${(q.m / max) * 100}%"></i></div>
         <span class="note">Exports ${money(q.x)} · imports ${money(q.m)}${them ? ' · <b class="down">sanctions you</b>' : ''}</span>
-        <button class="btn small ${s ? '' : 'danger'}" data-act="${s ? 'lift' : 'sanction'}" data-v="${q.b}">${s ? 'Lift sanctions' : 'Sanction'}</button></div>`;
+        <span class="row"><button class="btn small ${s ? '' : 'danger'}" data-act="${s ? 'lift' : 'sanction'}" data-v="${q.b}">${s ? (s.level === 'comprehensive' ? 'Lift embargo' : 'Lift sanctions') : 'Sanction'}</button>${s?.level === 'comprehensive' ? '' : `<button class="btn small danger" data-act="embargo" data-v="${q.b}">Embargo</button>`}</span></div>`;
     }).join('')}</div>
     <p class="note" style="margin-top:6px"><a href="${esc(sc.trade.sourceUrl)}" target="_blank" rel="noopener">${esc(sc.trade.source)}</a>. Raising your tariff cuts imports by about 2% per point and sanctions cut trade by 70–90% over several months (game model).</p></div>
     <div><h3>Sanctions</h3>
@@ -527,6 +558,7 @@ function militaryView(): string {
     ${kv('Military power', militaryPower(n).toLocaleString('en-US'), `world rank ${myRank} · game model`)}
     ${kv('Land strength', Math.round(landPower(n)).toLocaleString('en-US'), 'game model')}
     ${kv('Air and sea strength', Math.round(airNavalPower(n)).toLocaleString('en-US'), 'game model')}
+    ${(() => { const g = annexedArea(sc, st!, n.code), l = occupiedArea(sc, st!, n.code).km2; return g > 1 || l > 1 ? kv('Territory since Oct 2026', `${g > 1 ? '+' + Math.round(g).toLocaleString('en-US') : ''}${g > 1 && l > 1 ? ' / ' : ''}${l > 1 ? '−' + Math.round(l).toLocaleString('en-US') : ''} km²`, 'gained in peace settlements / held by others · game model') : ''; })()}
   </div>
   ${forcesTable(n.code)}
   <div><h3>Readiness (game model)</h3><div class="meter" style="--c:${n.readiness < 40 ? 'var(--bad)' : 'var(--good)'}"><i style="width:${n.readiness}%"></i></div>
@@ -579,12 +611,13 @@ function paintWar() {
   const front = css('--front');
   const gameWar = new Set(activeWars(st).filter((w) => w.origin === 'game').flatMap((w) => [...w.attackers, ...w.defenders]));
   globe.paintRegions((i) => {
-    const c = st!.war.ctl[i], r = sc.regions[i];
+    const c = st!.war.ctl[i], r = sc.regions[i], own = ownerOf(sc, st!, i);
     const start = r.occupied?.share || 0;
-    if (!c || c.by === r.country) return ['#000000', 0];
-    const changed = Math.abs(c.share - (r.occupied?.by === c.by ? start : 0)) > 0.01;
-    return changed || gameWar.has(r.country) ? [front, 0.25 + 0.5 * c.share] : ['#000000', 0];
+    if (!c || c.by === own) return ['#000000', 0];
+    const changed = own !== r.country || settledControl.size > 0 || Math.abs(c.share - (r.occupied?.by === c.by ? start : 0)) > 0.01;
+    return changed || gameWar.has(own) ? [front, 0.25 + 0.5 * c.share] : ['#000000', 0];
   });
+  syncTerritory();
   globe.showRegionBorders([...new Set(activeWars(st).flatMap((w) => [...w.attackers, ...w.defenders]))]);
 }
 
@@ -684,7 +717,8 @@ function relationsBlock(code: string): string {
       ${btn('aid', `Send aid · ${money(amt)}`)}
       ${deal ? '<span class="tag ok">Trade agreement</span>' : btn('deal', 'Propose trade deal', ` · ${pct0(dealChance(sc, st, code))} chance`)}
       ${btn('condemn', 'Condemn')}
-      ${isSanctioned ? `<button class="btn small" data-diplo="lift:${code}">Lift sanctions</button>` : `<button class="btn small danger" data-diplo="sanction:${code}">Sanction</button>`}
+      ${isSanctioned ? `<button class="btn small" data-diplo="lift:${code}">Lift ${isSanctioned.level === 'comprehensive' ? 'embargo' : 'sanctions'}</button>` : `<button class="btn small danger" data-diplo="sanction:${code}">Sanction</button>`}
+      ${isSanctioned?.level === 'comprehensive' ? '' : `<button class="btn small danger" data-diplo="embargo:${code}">Full embargo</button>`}
       ${noRel ? '' : `<button class="btn small danger" data-diplo="cut:${code}">Cut relations</button>`}
       ${atWar(st, st.player, code) ? '<span class="tag war">At war</span>' : `<button class="btn small danger" data-war="declare:${code}">Declare war</button>`}
     </div></div>`;
@@ -795,6 +829,10 @@ function startGame(g: GameState) {
   st = g;
   bindUnsc(st);
   st.war.truces ||= {};
+  st.war.owner ||= {};
+  // Saves from before borders moved: settle wars that already ended on their final lines.
+  for (const w of st.war.wars) if (w.ended && !w.ceded) { settle(sc, st as Parameters<typeof settle>[1], w); const t = settlementText(sc, w); if (t) w.outcome = (w.outcome || '') + ' ' + t; }
+  territoryKey = '';
   paintWar();
   $('start').hidden = true;
   focus = st.player; tab = 'country'; speed = 0;
@@ -830,7 +868,7 @@ document.addEventListener('click', (e) => {
     const g = loadSave(); if (g) startGame(g);
   } else if (el.dataset.act === 'home' && st) {
     focus = st.player; tab = 'country'; sheetMin = false; globe.select(st.player); globe.flyTo(st.player); recolor(); renderSheet();
-  } else if ((el.dataset.act === 'sanction' || el.dataset.act === 'lift') && st && el.dataset.v) {
+  } else if ((el.dataset.act === 'sanction' || el.dataset.act === 'lift' || el.dataset.act === 'embargo') && st && el.dataset.v) {
     runAction(el.dataset.act as DiploAction, el.dataset.v);
   } else if (el.dataset.diplo && st) {
     const [action, target] = el.dataset.diplo.split(':');

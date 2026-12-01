@@ -17,7 +17,7 @@ The owner is building this to become a detailed, in-depth game; early playtests 
   - `src/tiles.ts` — satellite tile layer (EOX Sentinel-2 cloudless, Web Mercator tiles on the sphere, level of detail, ancestor fallback while loading).
   - `src/sim/model.ts` — the simulation (economy, money, trade, oil, military). Pure data in, data out; no DOM.
   - `src/sim/diplomacy.ts` — relations, organisations, diplomatic actions and AI reactions. Relations = data-based components + `st.diplo.rel` changes; lasting trade effects go through `st.flowMods`.
-  - `src/sim/war.ts` — wars by province (`st.war.ctl` = region index → holder and share), casualties, exhaustion, peace and truces.
+  - `src/sim/war.ts` — wars by province (`st.war.ctl` = region index → holder and share), casualties, exhaustion, peace and truces. At peace, provinces held ≥50% pass to the holder (`st.war.owner`, region index → owner) and the border moves; the globe redraws affected countries' borders from province outlines (`setTerritory`).
   - `src/sim/ai.ts` — AI governments' own goals each month (defence, budgets, trade deals, sanctions, wars, peace, BRICS, scheduled events).
   - `src/sim/unsc.ts` — UN Security Council: members (real to 2028, then game elections), presidency, drafts, votes, vetoes.
   - `src/main.ts` — UI, game loop, saving (localStorage key `geopolitical.save.v4`).
@@ -39,6 +39,8 @@ The owner is building this to become a detailed, in-depth game; early playtests 
 - three.js colour management is switched off on purpose so CSS colours appear unchanged on the globe.
 - Natural Earth abbreviates some names; `merge-countries.mjs` picks the shortest unabbreviated name.
 - Overlays and lines sit only metres above the surface (the camera can come down to ~8 km); the ocean sphere just below writes depth so far-side overlays stay hidden. Tiles do not write depth.
+- GDP is in 2026 dollars (real growth only), so debt is deflated by inflation each month (capped at 10%/yr); don't add inflation to GDP.
+- Annexed provinces are drawn by a separate mesh that writes the stencil buffer; the country overlay skips stencilled pixels (renderer needs `stencil: true`).
 - Testing imagery with Playwright here needs `proxy: { server: process.env.HTTPS_PROXY }` and `ignoreHTTPSErrors` (test only).
 
 ## Check before committing

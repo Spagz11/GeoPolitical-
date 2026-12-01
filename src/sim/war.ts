@@ -19,6 +19,8 @@ export interface War {
   exhaustion: Record<string, number>; // 0–100
   ended?: string;
   outcome?: string;
+  /** Regions that changed hands when the war ended (region index → new owner). */
+  ceded?: Record<number, string>;
 }
 export interface RegionControl { by: string; share: number }
 export interface WarState {
@@ -28,15 +30,26 @@ export interface WarState {
   ctl: Record<number, RegionControl>;
   /** Month index until which a ceasefire holds between two countries, keyed 'A|B'. */
   truces: Record<string, number>;
+  /** Regions annexed in peace settlements: region index → owner (when not the recognised country). */
+  owner: Record<number, string>;
 }
 type St = GameState & { diplo: DiploState; war: WarState };
 
 const regionsOf = new Map<string, number[]>();
-function countryRegions(sc: Scenario, code: string) {
+/** Regions of `code`'s recognised territory. */
+function recognisedRegions(sc: Scenario, code: string) {
   if (!regionsOf.size) sc.regions.forEach((r, i) => { const a = regionsOf.get(r.country) || []; a.push(i); regionsOf.set(r.country, a); });
   return regionsOf.get(code) || [];
 }
-const heldBy = (sc: Scenario, st: St, i: number) => { const c = st.war.ctl[i]; return c && c.share >= 0.5 ? c.by : sc.regions[i].country; };
+/** Who owns region i now: its recognised country unless a peace settlement moved it. */
+export const ownerOf = (sc: Scenario, st: St, i: number) => st.war.owner?.[i] ?? sc.regions[i].country;
+/** Regions `code` owns now (recognised territory minus land ceded, plus land gained). */
+function countryRegions(sc: Scenario, st: St, code: string) {
+  const own = recognisedRegions(sc, code).filter((i) => ownerOf(sc, st, i) === code);
+  for (const [k, v] of Object.entries(st.war.owner || {})) if (v === code && sc.regions[+k].country !== code) own.push(+k);
+  return own;
+}
+const heldBy = (sc: Scenario, st: St, i: number) => { const c = st.war.ctl[i]; return c && c.share >= 0.5 ? c.by : ownerOf(sc, st, i); };
 
 // ---- Strength (MODEL) ----------------------------------------------------------------------------
 export function landPower(n: Nation) {
@@ -62,7 +75,7 @@ export function initWars(sc: Scenario): WarState {
     w.name = warName(sc, w);
     for (const c of [...w.attackers, ...w.defenders]) w.exhaustion[c] = 35; // MODEL: wars already years or months old
   }
-  return { wars, nextId: wars.length + 1, ctl, truces: {} };
+  return { wars, nextId: wars.length + 1, ctl, truces: {}, owner: {} };
 }
 function warName(sc: Scenario, w: War) {
   const n = (c: string) => sc.countries[c]?.name || c;
@@ -76,7 +89,7 @@ export const enemiesOf = (st: St, c: string) => { const s = new Set<string>(); f
 /** Regions of `y` on the front with `x` (partly held by x, or bordering territory x holds). */
 function frontier(sc: Scenario, st: St, x: string, y: string) {
   const out: number[] = [];
-  for (const i of countryRegions(sc, y)) {
+  for (const i of countryRegions(sc, st, y)) {
     const c = st.war.ctl[i];
     if (c && c.by === x && c.share > 0 && c.share < 1) { out.push(i); continue; }
     if (heldBy(sc, st, i) === y && sc.regions[i].neighbors.some((j) => heldBy(sc, st, j) === x)) out.push(i);
@@ -85,11 +98,22 @@ function frontier(sc: Scenario, st: St, x: string, y: string) {
 }
 export const hasLandFront = (sc: Scenario, st: St, x: string, y: string) => frontier(sc, st, x, y).length > 0 || frontier(sc, st, y, x).length > 0;
 
-/** Area of `y`'s recognised territory held by others, km², and the share of its area. */
+/** Area of `y`'s recognised territory held or annexed by others, km², and the share of its area. */
 export function occupiedArea(sc: Scenario, st: St, y: string) {
   let a = 0, tot = 0;
-  for (const i of countryRegions(sc, y)) { tot += sc.regions[i].areaKm2; const c = st.war.ctl[i]; if (c && c.by !== y) a += c.share * sc.regions[i].areaKm2; }
+  for (const i of recognisedRegions(sc, y)) {
+    const ar = sc.regions[i].areaKm2, c = st.war.ctl[i], o = ownerOf(sc, st, i);
+    tot += ar;
+    if (o !== y) a += ar * (c && c.by === y ? 1 - c.share : 1);
+    else if (c && c.by !== y) a += c.share * ar;
+  }
   return { km2: a, share: tot ? a / tot : 0 };
+}
+/** Land `x` gained from others in peace settlements, km². */
+export function annexedArea(sc: Scenario, st: St, x: string) {
+  let a = 0;
+  for (const [k, v] of Object.entries(st.war.owner || {})) if (v === x && sc.regions[+k].country !== x) a += sc.regions[+k].areaKm2;
+  return a;
 }
 
 // ---- Declaring war and peace -----------------------------------------------------------------------
@@ -122,11 +146,49 @@ export function acceptsPeace(sc: Scenario, st: St, w: War, c: string) {
   const p = Math.max(0.03, Math.min(0.95, (mine - theirs * 0.6) / 60 + (mine > 70 ? 0.3 : 0)));
   return Math.random() < p;
 }
-export function makePeace(st: St, w: War, outcome: string) {
+export function makePeace(sc: Scenario, st: St, w: War, outcome: string) {
   w.ended = st.date;
   w.outcome = outcome;
   // MODEL: a ceasefire holds for at least three years between the parties.
   for (const a of w.attackers) for (const d of w.defenders) st.war.truces[a < d ? `${a}|${d}` : `${d}|${a}`] = st.months + 36;
+  settle(sc, st, w);
+  const moved = settlementText(sc, w);
+  if (moved) w.outcome += ' ' + moved;
+  return moved;
+}
+/** "Russia annexes Donetsk, Luhansk and 3 more provinces (95,000 km²)." */
+export function settlementText(sc: Scenario, w: War) {
+  const by = new Map<string, number[]>();
+  for (const [k, v] of Object.entries(w.ceded || {})) by.set(v, [...(by.get(v) || []), +k]);
+  return [...by].map(([c, rs]) => {
+    rs.sort((a, b) => sc.regions[b].areaKm2 - sc.regions[a].areaKm2);
+    const km2 = rs.reduce((s, i) => s + sc.regions[i].areaKm2, 0);
+    const names = rs.slice(0, 3).map((i) => sc.regions[i].name).join(', ') + (rs.length > 3 ? ` and ${rs.length - 3} more` : '');
+    return `The border moves: ${sc.countries[c]?.name || c} takes ${names} (${Math.round(km2).toLocaleString('en-US')} km²).`;
+  }).join(' ');
+}
+/**
+ * Peace on the current lines (MODEL): each province held mostly (half or more) by the other side
+ * passes to it and the border moves; provinces held less than half go back to their owner.
+ */
+export function settle(sc: Scenario, st: St, w: War) {
+  st.war.owner ||= {};
+  w.ceded = {};
+  const sideOf = (c: string) => (w.attackers.includes(c) ? 1 : w.defenders.includes(c) ? 2 : 0);
+  for (const [k, c] of Object.entries(st.war.ctl)) {
+    const i = +k, o = ownerOf(sc, st, i);
+    const so = sideOf(o), sb = sideOf(c.by);
+    if (!so || !sb || so === sb) continue;
+    if (c.share >= 0.5) {
+      if (c.by === sc.regions[i].country) delete st.war.owner[i]; else st.war.owner[i] = c.by;
+      w.ceded[i] = c.by;
+    }
+    delete st.war.ctl[i];
+  }
+}
+/** Names of the provinces a settlement gave to `to`, largest first. */
+export function cededNames(sc: Scenario, w: War, to?: string) {
+  return Object.entries(w.ceded || {}).filter(([, v]) => !to || v === to).map(([k]) => sc.regions[+k]).sort((a, b) => b.areaKm2 - a.areaKm2).map((r) => r.name);
 }
 
 // ---- Monthly step ----------------------------------------------------------------------------------
@@ -189,8 +251,8 @@ export function stepWars(sc: Scenario, st: St): WarNews[] {
     if ([...w.attackers, ...w.defenders].includes(st.player)) continue;
     const ax = Math.max(...w.attackers.map((c) => w.exhaustion[c] || 0)), dx = Math.max(...w.defenders.map((c) => w.exhaustion[c] || 0));
     if ((ax > 80 || dx > 80) && Math.random() < 0.08) {
-      makePeace(st, w, ax > dx ? 'The attackers gave up; front lines froze.' : 'Ceasefire on the current front lines.');
-      news.push({ text: `Ceasefire in the ${w.name}.`, involves: [...w.attackers, ...w.defenders] });
+      const moved = makePeace(sc, st, w, ax > dx ? 'The attackers gave up; front lines froze.' : 'Ceasefire on the current front lines.');
+      news.push({ text: `Ceasefire in the ${w.name}.${moved ? ' ' + moved : ''}`, involves: [...w.attackers, ...w.defenders] });
     }
   }
   return news;
@@ -220,7 +282,7 @@ function moveFront(sc: Scenario, st: St, x: string, y: string, area: number) {
     }
   } else {
     const back: number[] = [];
-    for (const i of countryRegions(sc, y)) { const c = st.war.ctl[i]; if (c && c.by === x && c.share > 0) back.push(i); }
+    for (const i of countryRegions(sc, st, y)) { const c = st.war.ctl[i]; if (c && c.by === x && c.share > 0) back.push(i); }
     if (!back.length) return;
     for (const i of back) {
       const c = st.war.ctl[i]!;
