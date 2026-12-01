@@ -20,6 +20,9 @@ The owner is building this to become a detailed, in-depth game; early playtests 
   - `src/data.ts` — scenario types and loader.
 - `scripts/` — data pipeline (see README). Outputs are committed in `public/data/` and `public/flags/`.
 - `data-overrides/leaders-2026-10.json` — leaders checked by hand against news reports (with source links). Wikidata is the fallback.
+- `data-overrides/economy-2026-10.json` (tax corrections, euro-area members) and `data-overrides/trade-2026-10.json` (Brent price, US tariff level, sanctions in force), all with sources.
+- `public/data/economy.json` (tax rates, ratings, central bank rates, energy, policy facts) and `public/data/trade.json` (bilateral goods trade, $bn) come from `fetch-economy.mjs` and `fetch-trade.mjs`.
+- Saves are versioned (`GameState.version`, localStorage key `geopolitical.save.v2`); bump both when the state shape changes.
 - `data-overrides/control-2026-10.json` — Sudan control by state, Natural Earth breakaway areas to use, the start-date briefing and areas described but not drawn, all with sources.
 - Base map = internationally recognised borders (Crimea → Ukraine, Golan → Syria are moved in build-geometry.mjs); de facto control is the overlay layer.
 - `.github/workflows/deploy.yml` — GitHub Pages deploy on push to `main`.

@@ -95,6 +95,15 @@ const WB = [
   ['SE.ADT.LITR.ZS', 'literacyPct'],
   ['EG.ELC.ACCS.ZS', 'electricityPct'],
   ['NY.GDP.TOTL.RT.ZS', 'resourceRentsPct'],
+  // Budget and tax structure (phase 3)
+  ['SH.XPD.GHED.GD.ZS', 'healthGovPct'], // domestic general government health spending, % of GDP
+  ['SE.XPD.TOTL.GD.ZS', 'educationPct'], // government spending on education, % of GDP
+  ['GC.TAX.TOTL.GD.ZS', 'taxRevenuePct'], // tax revenue, % of GDP
+  ['GC.TAX.YPKG.RV.ZS', 'incomeTaxShare'], // taxes on income, profits and capital gains, % of revenue
+  ['GC.TAX.GSRV.RV.ZS', 'goodsTaxShare'], // taxes on goods and services, % of revenue
+  ['GC.TAX.IMPT.ZS', 'customsShare'], // customs and other import duties, % of tax revenue
+  ['GC.REV.SOCL.ZS', 'socialContribShare'], // social contributions, % of revenue
+  ['TM.TAX.MRCH.WM.AR.ZS', 'tariffWeighted'], // weighted mean applied tariff, all products, %
 ];
 const wbCountries = await cached('wb-countries.json', () => getJSON('https://api.worldbank.org/v2/country?format=json&per_page=400'));
 for (const [code, field] of WB) {

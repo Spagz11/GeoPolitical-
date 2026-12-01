@@ -139,6 +139,19 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .src a { color: inherit; }
 .tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 6px; border-radius: 5px; background: var(--surface-2); color: var(--muted); vertical-align: middle; }
 .tag.you { background: var(--accent); color: var(--accent-ink); }
+.tag.ok { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+.btn.small { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
+.btn.danger { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.partners { display: grid; gap: 10px; }
+.partner { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.partner .pname { display: flex; gap: 8px; align-items: center; border: 0; background: none; padding: 0; text-align: left; min-width: 0; }
+.partner .pname img { width: 22px; height: 15px; border-radius: 2px; object-fit: cover; }
+.partner .bars { grid-column: 1 / -1; display: grid; gap: 2px; }
+.partner .bars i { display: block; height: 5px; border-radius: 3px; min-width: 2px; }
+.partner .bars .x { background: var(--accent); }
+.partner .bars .m { background: var(--warn); }
+.partner .note { grid-column: 1; }
+.partner .btn { grid-column: 2; grid-row: 1; }
 h3 { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
 .leaders { display: grid; gap: 8px; }
 .leader { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }

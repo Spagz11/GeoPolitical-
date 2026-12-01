@@ -17,7 +17,9 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 - Map modes: satellite (with control areas), conflicts, GDP per person, growth, debt, defence spending, approval.
 - Country cards for every country: leaders on 1 Oct 2026, government type, capital, currency, economy, armed forces, land borders.
 - Pick any of 193 countries and run time forward (pause, 1, 6 or 20 days per second).
-- Budget: set tax level and six spending areas; the model reacts with growth, inflation, unemployment, debt, approval and stability.
+- Economy: set the top income tax, corporate tax, VAT and your average tariff (all starting at the real rates) and six spending areas (health, education and defence start from data). Revenue follows each country's real tax structure. Central banks set their own rates from the real starting rate (one ECB rate for the 21 euro countries); credit ratings start from S&P/Fitch/Moody's and are reviewed every six months; borrowing costs follow both.
+- Trade: real 2025 goods trade with every partner (UN Comtrade), sanctions in force on 1 Oct 2026, and buttons to impose or lift sanctions; tariff changes shrink imports and hit partners' exports.
+- Energy and oil: oil and gas production and use per country; Brent starts at its real $102.59 with the Strait of Hormuz closed, and oil exporters and importers gain or lose as the price moves.
 - Military: troop targets, readiness, equipment and a comparable power index.
 - World rankings and a news feed. Games save automatically in the browser.
 
@@ -31,6 +33,13 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 | Breakaway and administered areas | Natural Earth 1:50m breakaway & disputed areas | Abkhazia, South Ossetia, Transnistria, Golan Heights, Western Sahara. |
 | Control areas, Sudan | News reports, Sept–Oct 2026 (see `data-overrides/control-2026-10.json`) | State level only. |
 | Active conflicts | Wikipedia "List of ongoing armed conflicts", revision of 29 Sep 2026 | Figures there are cited to ACLED and UCDP. |
+| Tax rates (corporate, top income, VAT) | Wikipedia "List of countries by tax rates", revision of 2 Sep 2026 | Corrections in `data-overrides/economy-2026-10.json` (e.g. Ukraine VAT 20%, PwC). |
+| Credit ratings | Wikipedia "List of countries by credit rating", revision of 30 Sep 2026 (S&P, Moody's, Fitch) | |
+| Central bank rates | Wikipedia "List of countries by central bank interest rates", revision of 30 Sep 2026 | Euro area: 21 members incl. Bulgaria (2026). |
+| Health and education spending, tax structure, tariffs | World Bank WDI | Tax structure is central government; used as proportions. |
+| Bilateral goods trade | UN Comtrade (public API), 2025 where reported, else 2024/2023; non-reporters from partners' reports | |
+| Energy | Our World in Data energy dataset (Energy Institute Statistical Review, EIA) | Latest year per country. |
+| Oil price, US tariffs, sanctions | News and official sources, see `data-overrides/trade-2026-10.json` | Brent $102.59 (29 Sep 2026); US effective tariff 11% (Yale Budget Lab); sanctions on Russia, Belarus, Iran, North Korea, Cuba, Venezuela (partly eased). |
 | GDP, growth, inflation, unemployment, debt, deficits, population | IMF World Economic Outlook, October 2026 (DataMapper API) | 2026 values; 2027 projections guide the trend. |
 | Government revenue and spending | IMF Fiscal Monitor; interest from IMF Public Finances in Modern History | |
 | Military spending | [SIPRI Military Expenditure Database](https://www.sipri.org/databases/milex) 1949–2025 (v1.2) | 2025 values. |
@@ -38,8 +47,9 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 | Leaders, government type, capital, currency, flag | Wikidata, filtered to office holders on 1 Oct 2026 | Changes in 2025–26 checked by hand against news reports: `data-overrides/leaders-2026-10.json`. |
 | Area, life expectancy, urbanisation, internet use, trade | World Bank World Development Indicators | Most recent year available. |
 
-Values the game invents (approval, stability, readiness, equipment value, military power, and the split
-of spending between categories) are labelled **game model** in the interface.
+Values the game invents (approval, stability, readiness, equipment value, military power, borrowing
+costs, rating changes, and how the economy responds to policy) are labelled **game model** in the
+interface; budget categories and tax rates without data are tagged **estimate**.
 
 ## Develop
 
@@ -75,7 +85,15 @@ NODE_USE_ENV_PROXY=1 NODE_PATH=$(npm root -g) npm run data:merge
 NODE_USE_ENV_PROXY=1 npm run data:conflicts
 ```
 
-Run `NODE_USE_ENV_PROXY=1 npm run data:control` before `data:geo`: the control areas are built into the globe geometry.
+```bash
+NODE_USE_ENV_PROXY=1 npm run data:economy
+```
+
+```bash
+NODE_USE_ENV_PROXY=1 npm run data:trade
+```
+
+Run `NODE_USE_ENV_PROXY=1 npm run data:control` before `data:geo`: the control areas are built into the globe geometry. `data:trade` makes a few hundred requests to UN Comtrade and takes about 15 minutes the first time (results are cached in `.cache/comtrade/`).
 
 (`NODE_USE_ENV_PROXY` is only needed behind an HTTPS proxy; `NODE_PATH` points at a global Playwright
 install, used to turn the Wikimedia flag SVGs into PNGs.) Downloads are cached in `.cache/`.

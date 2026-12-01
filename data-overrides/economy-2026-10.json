@@ -1,0 +1,8 @@
+{
+  "_about": "Corrections to economic data where the source table is wrong or ambiguous, each with its source.",
+  "tax": {
+    "UKR": { "vat": 20, "vatText": "20% standard; 14%, 7%, 0% reduced", "source": "https://taxsummaries.pwc.com/ukraine/corporate/other-taxes", "why": "Wikipedia's VAT column shows the 2% martial-law turnover tax instead of the standard VAT rate." }
+  },
+  "euroArea": ["AUT", "BEL", "BGR", "HRV", "CYP", "EST", "FIN", "FRA", "DEU", "GRC", "IRL", "ITA", "LVA", "LTU", "LUX", "MLT", "NLD", "PRT", "SVK", "SVN", "ESP"],
+  "euroAreaSource": "Bulgaria adopted the euro on 1 January 2026, making 21 members: https://www.ecb.europa.eu/euro/intro/html/index.en.html"
+}

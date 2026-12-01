@@ -1,0 +1,28 @@
+{
+  "_about": "Trade-policy facts at 1 October 2026 that no dataset provides directly. Each entry names its sources.",
+  "oil": {
+    "brent": 102.59,
+    "date": "2026-09-29",
+    "note": "Brent settled at $102.59 a barrel on 29 September 2026, down 2.6% on the day as Middle East exports recovered; it had risen about 7% in September on the Iran war and Hormuz disruption.",
+    "preWarBrent": 72,
+    "preWarNote": "Approximate level before the war began on 28 February 2026; used only as the price the market drifts back towards if the Strait of Hormuz reopens.",
+    "sources": ["https://www.nationthailand.com/news/40071680", "https://fortune.com/article/price-of-oil-09-30-2026/", "https://tradingeconomics.com/commodity/brent-crude-oil/news/588166"]
+  },
+  "tariffs": {
+    "USA": {
+      "rate": 11.0,
+      "note": "US average effective tariff rate. The Supreme Court struck down the IEEPA tariffs on 20 February 2026; a 10% Section 122 surcharge replaced them and lapsed on 24 July 2026, when Section 301 duties of 10–12.5% on 60 partners (about 99% of imports) took effect. Yale Budget Lab put the effective rate at 11.0% in April 2026; the July switch kept the structure similar. No later estimate was found.",
+      "sources": ["https://budgetlab.yale.edu/research/state-us-tariffs-april-2-2026", "https://www.morganlewis.com/pubs/2026/07/us-administration-rebuilds-global-tariff-program-under-section-301", "https://www.cov.com/en/news-and-insights/insights/2026/02/ieepa-tariffs-terminated-replacement-section-122-tariffs-take-effect"]
+    }
+  },
+  "sanctions": [
+    { "target": "RUS", "by": ["EU", "USA", "GBR", "CAN", "JPN", "AUS", "NZL", "CHE", "NOR", "ISL"], "level": "broad", "note": "Sanctions over the invasion of Ukraine; the EU adopted its 20th package on 23 April 2026.", "sources": ["https://www.mfa.gov.lv/en/article/20th-package-eu-sanctions-against-russia"] },
+    { "target": "BLR", "by": ["EU", "USA", "GBR", "CAN", "CHE", "NOR"], "level": "broad", "note": "Sanctions over Belarus's support for the invasion of Ukraine and its 2020 crackdown; tightened alongside the EU's 20th Russia package.", "sources": ["https://www.eeas.europa.eu/eeas/russian-energy-revenues-trade-crypto-and-military-industries-targeted-20th-round-eu-sanctions_en"] },
+    { "target": "IRN", "by": ["USA"], "level": "comprehensive", "note": "US sanctions and, since the 2026 war, a naval blockade.", "sources": ["https://www.pbs.org/newshour/world/u-s-eases-sanctions-on-venezuelan-oil-as-trump-seeks-to-boost-world-oil-supply-during-iran-war"] },
+    { "target": "IRN", "by": ["EU", "GBR", "CAN", "AUS"], "level": "broad", "note": "UN sanctions reimposed through the 'snapback' process in September 2025, plus national measures.", "sources": ["https://en.wikipedia.org/wiki/Iran_nuclear_snapback"] },
+    { "target": "PRK", "by": ["USA", "EU", "KOR", "JPN", "GBR", "AUS", "CAN"], "level": "comprehensive", "note": "UN Security Council sanctions on North Korea's weapons programmes, plus national measures.", "sources": ["https://www.un.org/securitycouncil/sanctions/1718"] },
+    { "target": "CUB", "by": ["USA"], "level": "comprehensive", "note": "US embargo in place since 1962.", "sources": ["https://en.wikipedia.org/wiki/United_States_embargo_against_Cuba"] },
+    { "target": "VEN", "by": ["USA"], "level": "partial", "note": "US oil sanctions eased in stages from January 2026 after Maduro's capture; debt and bond dealings remain barred.", "sources": ["https://www.timeslive.co.za/news/world/2026-02-14-us-eases-sanctions-to-give-oil-majors-broad-scope-to-operate-in-venezuela/", "https://www.arabnews.pk/node/2631132"] }
+  ],
+  "groups": { "EU": ["AUT", "BEL", "BGR", "HRV", "CYP", "CZE", "DNK", "EST", "FIN", "FRA", "DEU", "GRC", "HUN", "IRL", "ITA", "LVA", "LTU", "LUX", "MLT", "NLD", "POL", "PRT", "ROU", "SVK", "SVN", "ESP", "SWE"] }
+}

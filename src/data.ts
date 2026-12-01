@@ -6,7 +6,8 @@ export type StatKey =
   | 'population' | 'unemployment' | 'debt' | 'balance' | 'currentAccount' | 'revenue' | 'expenditure' | 'interest'
   | 'areaKm2' | 'lifeExpectancy' | 'urbanPct' | 'gini' | 'internetPct' | 'exportsPct' | 'importsPct' | 'populationWb'
   | 'literacyPct' | 'electricityPct' | 'resourceRentsPct'
-  | 'milex' | 'milexGdp' | 'milexGov' | 'activeTroops' | 'reserveTroops' | 'paramilitary';
+  | 'milex' | 'milexGdp' | 'milexGov' | 'activeTroops' | 'reserveTroops' | 'paramilitary'
+  | 'healthGovPct' | 'educationPct' | 'taxRevenuePct' | 'incomeTaxShare' | 'goodsTaxShare' | 'customsShare' | 'socialContribShare' | 'tariffWeighted';
 
 export interface Leader { name: string; since: string | null; parties?: string[]; note?: string }
 
@@ -68,6 +69,32 @@ export interface Conflict {
   wiki: string | null;
 }
 
+export interface SourceRef { label: string; url: string }
+export interface Rating { rating: string; outlook: string | null; date: string | null }
+export interface Sanction { target: string; by: string[]; level: 'comprehensive' | 'broad' | 'partial'; note: string; sources: string[] }
+export interface Economy {
+  sources: Record<'tax' | 'rating' | 'policyRate' | 'energy', SourceRef>;
+  tax: Record<string, { corporate: number | null; incomeTop: number | null; vat: number | null; vatText: string; source?: string }>;
+  rating: Record<string, Partial<Record<'sp' | 'moodys' | 'fitch', Rating>>>;
+  ratingScale: string[];
+  policyRate: Record<string, { rate: number; since: string | null; union: string | null }>;
+  energy: Record<string, Partial<Record<'oil_production' | 'oil_consumption' | 'gas_production' | 'gas_consumption' | 'coal_production' | 'coal_consumption' | 'electricity_generation' | 'renewables_share_elec' | 'nuclear_share_elec' | 'fossil_share_elec' | 'primary_energy_consumption', { v: number; y: number }>>>;
+  policy: {
+    oil: { brent: number; date: string; note: string; preWarBrent: number; preWarNote: string; sources: string[] };
+    tariffs: Record<string, { rate: number; note: string; sources: string[] }>;
+    sanctions: Sanction[];
+    groups: Record<string, string[]>;
+  };
+  euroArea: string[];
+}
+export interface Trade {
+  source: string;
+  sourceUrl: string;
+  reporters: Record<string, { year: number | null; mirror: boolean }>;
+  /** flows[A][B] = [exports A→B, imports A←B] in $bn per year */
+  flows: Record<string, Record<string, [number, number]>>;
+}
+
 export interface Briefing { title: string; text: string; sources: string[] }
 export interface Situation {
   briefing: Briefing[];
@@ -92,19 +119,23 @@ export interface Scenario {
   geo: GlobeGeometry;
   conflicts: { source: string; sourceUrl: string; tiers: Record<string, string>; conflicts: Conflict[] };
   situation: Situation;
+  economy: Economy;
+  trade: Trade;
 }
 
 const base = import.meta.env.BASE_URL;
 
 export async function loadScenario(onProgress?: (p: number) => void): Promise<Scenario> {
   let done = 0;
-  const tick = () => onProgress?.(++done / 5);
-  const [countriesJson, units, bin, conflicts, situation] = await Promise.all([
+  const tick = () => onProgress?.(++done / 7);
+  const [countriesJson, units, bin, conflicts, situation, economy, trade] = await Promise.all([
     fetch(base + 'data/countries.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/units.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/globe.bin').then((r) => r.arrayBuffer()).finally(tick),
     fetch(base + 'data/conflicts.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/situation.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/economy.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/trade.json').then((r) => r.json()).finally(tick),
   ]);
   return {
     start: countriesJson.scenario.start,
@@ -115,6 +146,8 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     geo: parseGlobe(bin),
     conflicts,
     situation,
+    economy,
+    trade,
   };
 }
 

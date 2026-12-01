@@ -1,20 +1,21 @@
 import './styles.css';
-import { loadScenario, SOURCE_LABEL, type Country, type Scenario, type StatKey, type Unit, type Conflict } from './data';
+import { loadScenario, SOURCE_LABEL, type Country, type Scenario, type StatKey, type Unit, type Conflict, type Rating } from './data';
 import { Globe, type GlobeTheme } from './globe';
 import {
-  BUDGET_KEYS, BUDGET_LABEL, newGame, stepMonth, recordHistory, playerReport, spendingPct, interestPct, deficitPct, debtPct,
-  gdpPerCapita, defenseBn, personnelBn, militaryPower, costPerSoldier, worldGrowth,
-  type GameState, type Nation, type BudgetKey,
+  BUDGET_KEYS, BUDGET_LABEL, TAX_KEYS, TAX_LABEL, RATINGS, newGame, stepMonth, recordHistory, playerReport, spendingPct, interestPct, deficitPct, debtPct,
+  revenuePct, gdpPerCapita, defenseBn, personnelBn, militaryPower, costPerSoldier, worldGrowth, rating, marketYield, netOilBn,
+  exportsTo, tradeTotals, sanctioned, imposeSanctions, liftSanctions, touchAllPartners,
+  type GameState, type Nation, type BudgetKey, type TaxKey,
 } from './sim/model';
 
-const SAVE_KEY = 'geopolitical.save.v1';
+const SAVE_KEY = 'geopolitical.save.v2';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 let sc: Scenario;
 let globe: Globe;
 let st: GameState | null = null;
-let tab: 'country' | 'budget' | 'military' | 'world' = 'country';
+let tab: 'country' | 'economy' | 'trade' | 'military' | 'world' = 'country';
 let focus: string | null = null; // country shown in the Country tab
 let pickCode: string | null = null; // start-screen choice
 let mapMode: MapMode = 'political';
@@ -47,10 +48,12 @@ function globeTheme(): GlobeTheme {
 }
 // ---------------------------------------------------------------------------------------------
 // Map modes
-type MapMode = 'political' | 'conflict' | 'gdppc' | 'growth' | 'debt' | 'defense' | 'approval';
+type MapMode = 'political' | 'conflict' | 'partners' | 'rating' | 'gdppc' | 'growth' | 'debt' | 'defense' | 'approval';
 const MODES: { id: MapMode; label: string; legend?: [string, string, string] }[] = [
   { id: 'political', label: 'Satellite' },
   { id: 'conflict', label: 'Conflicts' },
+  { id: 'partners', label: 'Trade with you', legend: ['Share of your goods trade', '0%', '20%+'] },
+  { id: 'rating', label: 'Credit rating', legend: ['Sovereign credit rating', 'CCC', 'AAA'] },
   { id: 'gdppc', label: 'GDP per person', legend: ['GDP per person (log scale)', '$500', '$100k+'] },
   { id: 'growth', label: 'Growth', legend: ['Real GDP growth, annual rate', '−4%', '+8%'] },
   { id: 'debt', label: 'Debt', legend: ['Government debt, % of GDP', '0%', '150%+'] },
@@ -76,6 +79,19 @@ function valueFor(code: string, mode: MapMode): number | null {
     case 'debt': return n ? debtPct(n) : c.stats.debt?.v ?? null;
     case 'defense': return n ? n.budget.defense : c.stats.milexGdp?.v ?? null;
     case 'approval': return n ? n.approval : null;
+    case 'rating': {
+      if (n) return n.ratingIdx;
+      const r = sc.economy.rating[code]; const x = r?.sp || r?.fitch || r?.moodys;
+      return x ? RATINGS.indexOf(x.rating) : null;
+    }
+    case 'partners': {
+      const me = st?.player || pickCode;
+      if (!me || code === me) return null;
+      const f = sc.trade.flows[me]?.[code];
+      if (!f) return null;
+      const tot = Object.values(sc.trade.flows[me] || {}).reduce((a, v) => a + v[0] + v[1], 0) || 1;
+      return ((f[0] + f[1]) / tot) * 100;
+    }
     default: return null;
   }
 }
@@ -102,6 +118,8 @@ function dataColor(code: string): string | null {
     case 'debt': return mix(lo, css('--bad'), v / 150);
     case 'defense': return mix(lo, hi, v / 6);
     case 'approval': return v < 50 ? mix(css('--bad'), lo, (v - 20) / 30) : mix(lo, css('--good'), (v - 50) / 30);
+    case 'rating': return v <= 9 ? mix(css('--good'), lo, v / 9) : mix(lo, css('--bad'), (v - 9) / 8);
+    case 'partners': return mix(lo, hi, Math.sqrt(Math.min(20, v) / 20));
   }
   return null;
 }
@@ -152,7 +170,7 @@ function renderModes() {
   } else if (m.legend) {
     const grad = mapMode === 'growth' ? `linear-gradient(90deg, ${css('--bad')}, ${css('--ramp-lo')} 33%, ${css('--good')})`
       : mapMode === 'debt' ? `linear-gradient(90deg, ${css('--ramp-lo')}, ${css('--bad')})`
-      : mapMode === 'approval' ? `linear-gradient(90deg, ${css('--bad')}, ${css('--ramp-lo')}, ${css('--good')})`
+      : mapMode === 'approval' || mapMode === 'rating' ? `linear-gradient(90deg, ${css('--bad')}, ${css('--ramp-lo')}, ${css('--good')})`
       : `linear-gradient(90deg, ${css('--ramp-lo')}, ${css('--ramp-hi')})`;
     lg.innerHTML = `${m.legend[0]}<div class="ramp" style="background:${grad}"></div><div class="ends"><span>${m.legend[1]}</span><span>${m.legend[2]}</span></div>`;
   }
@@ -216,12 +234,14 @@ function renderSheet() {
   const el = $('sheet');
   el.hidden = false;
   el.className = 'glass' + (sheetMin ? ' min' : '');
-  const tabs: [typeof tab, string][] = [['country', 'Country'], ['budget', 'Budget'], ['military', 'Military'], ['world', 'World']];
+  const tabs: [typeof tab, string][] = [['country', 'Country'], ['economy', 'Economy'], ['trade', 'Trade'], ['military', 'Military'], ['world', 'World']];
   const body = el.querySelector('.body');
-  const scroll = body ? body.scrollTop : 0;
+  // Keep the scroll position when the same tab redraws; start at the top on a new tab.
+  const scroll = body && el.dataset.tab === tab ? body.scrollTop : 0;
+  el.dataset.tab = tab;
   el.innerHTML = `<button class="grab" data-act="sheet" aria-label="${sheetMin ? 'Expand panel' : 'Collapse panel'}"><i></i></button>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
-    <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'budget' ? budgetView() : tab === 'military' ? militaryView() : worldView()}</div>`;
+    <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'economy' ? economyView() : tab === 'trade' ? tradeView() : tab === 'military' ? militaryView() : worldView()}</div>`;
   const nb = el.querySelector('.body');
   if (nb) nb.scrollTop = scroll;
   bindSliders();
@@ -265,6 +285,7 @@ function countryView(code: string): string {
     ${kv('Active troops', n ? people(n.active) : c.stats.activeTroops ? people(c.stats.activeTroops.v) : '—', srcNote(c, 'activeTroops'))}
     ${kv('Area', c.areaKm2 ? Math.round(c.areaKm2).toLocaleString('en-US') + ' km²' : '—')}
   </div>`;
+  h += econCard(code);
   const more: string[] = [];
   if (c.stats.lifeExpectancy) more.push(kv('Life expectancy', c.stats.lifeExpectancy.v.toFixed(1) + ' yrs', srcNote(c, 'lifeExpectancy')));
   if (c.stats.internetPct) more.push(kv('Internet use', pct(c.stats.internetPct.v, 0), srcNote(c, 'internetPct')));
@@ -278,6 +299,34 @@ function countryView(code: string): string {
   if (n && n.history.length > 1) h += `<div><h3>GDP since Oct 2026</h3>${spark(n.history.map((x) => x.gdp))}</div>`;
   if (!c.playable) h += `<p class="note">This territory is not playable yet: ${c.status === 'disputed' ? 'it is disputed and has no single government in the game' : 'the IMF publishes no economic data for it'}.</p>`;
   return h;
+}
+
+/** Ratings, rates, taxes, trade and energy for any country (data at the start, game values later). */
+function econCard(code: string): string {
+  const n = nationOf(code), e = sc.economy;
+  const r = e.rating[code], t = e.tax[code], pr = e.policyRate[code], en = e.energy[code];
+  const agency: [string, Rating] | null = r?.sp ? ['S&P', r.sp] : r?.fitch ? ['Fitch', r.fitch] : r?.moodys ? ["Moody's", r.moodys] : null;
+  const ratingNow = n ? rating(n) : agency ? agency[1].rating : null;
+  const items: string[] = [];
+  if (ratingNow) items.push(kv('Credit rating', `<span class="${ratingClass(RATINGS.indexOf(ratingNow))}">${ratingNow}</span>`, agency ? `${agency[0]}${agency[1].outlook ? ' · ' + esc(agency[1].outlook) : ''}${n && n.ratingIdx !== n.base.ratingIdx ? ' · changed (game)' : ''}` : 'game estimate'));
+  if (n || pr) items.push(kv('Central bank rate', pct(n ? n.policyRate : pr!.rate, 2), pr ? `${pr.union ? esc(pr.union) + ' · ' : ''}${pr.since ? 'last change ' + fmtDate(pr.since) : ''}` : 'game estimate'));
+  if (t?.corporate != null) items.push(kv('Corporate tax', pct(n ? n.taxes.corporate : t.corporate, 1), 'headline rate'));
+  if (t?.vat != null) items.push(kv('VAT / sales tax', pct(n ? n.taxes.vat : t.vat, 1), t.vat === 0 && t.vatText ? esc(t.vatText) : 'standard rate'));
+  if (t?.incomeTop != null) items.push(kv('Top income tax', pct(n ? n.taxes.income : t.incomeTop, 1), 'highest marginal rate'));
+  if (en?.oil_production || en?.oil_consumption) {
+    const prod = en.oil_production?.v ?? 0, use = en.oil_consumption?.v ?? 0;
+    items.push(kv('Oil', prod > use * 1.05 ? 'Net exporter' : prod > use * 0.95 ? 'Self-sufficient' : 'Net importer', use ? `produces ${Math.round((prod / use) * 100)}% of what it uses · ${en.oil_consumption?.y ?? ''}` : ''));
+  }
+  const fl = sc.trade.flows[code];
+  let partners = '';
+  if (fl) {
+    const top = Object.keys(fl).map((b) => ({ b, v: st ? exportsTo(sc, st, code, b) + exportsTo(sc, st, b, code) : fl[b][0] + fl[b][1] })).sort((a, b) => b.v - a.v).slice(0, 5);
+    partners = `<div><h3>Main trading partners</h3><div class="chips">${top.map((x) => `<button data-focus="${x.b}">${flagImg(sc.countries[x.b], '')}${esc(sc.countries[x.b]?.name || x.b)} · ${money(x.v)}</button>`).join('')}</div>
+      <p class="src">Goods trade, UN Comtrade ${sc.trade.reporters[code]?.year ?? ''}${sc.trade.reporters[code]?.mirror ? ' (from partners\' reports)' : ''}</p></div>`;
+  }
+  const sanc = st ? [...new Set(st.sanctions.filter((s) => s.target === code).map((s) => s.by))] : [...new Set(sc.economy.policy.sanctions.filter((s) => s.target === code).flatMap((s) => s.by))];
+  const sancHtml = sanc.length ? `<p class="note"><b>Under sanctions from:</b> ${sanc.map((x) => esc(sc.countries[x]?.name || x)).join(', ')}.</p>` : '';
+  return (items.length ? `<div class="grid">${items.join('')}</div>` : '') + sancHtml + partners;
 }
 
 const actorName = (k: string | null) => (!k ? 'Unclear' : sc.countries[k]?.name || sc.situation.actors[k]?.name || k);
@@ -320,29 +369,90 @@ function spark(vals: number[]) {
   return `<svg class="spark" viewBox="0 0 ${w} ${hh}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
-function budgetView(): string {
-  const n = st!.nations[st!.player];
+const tag = (p: 'data' | 'estimate' | undefined) => (p === 'data' ? '<span class="tag ok">data</span>' : '<span class="tag">estimate</span>');
+const ratingClass = (i: number) => (i <= 9 ? 'up' : i >= 16 ? 'down' : '');
+function economyView(): string {
+  const n = st!.nations[st!.player], c = sc.countries[st!.player];
   const b = n.base;
-  const slider = (id: string, label: string, value: number, base: number, min: number, max: number) => `
-    <div class="slider"><div class="lab"><span>${label}</span><b id="v-${id}">${value.toFixed(1)}% · ${money((n.gdp * value) / 100)}</b></div>
-    <input type="range" id="s-${id}" data-budget="${id}" min="${min.toFixed(1)}" max="${max.toFixed(1)}" step="0.1" value="${value.toFixed(2)}">
-    <div class="base">Starting level ${base.toFixed(1)}% of GDP</div></div>`;
-  const spend = spendingPct(n), def = deficitPct(n);
-  let h = `<div><h3>Revenue</h3>${slider('revenue', 'Taxes and other revenue', n.revenuePct, b.revenuePct, Math.max(3, b.revenuePct - 10), b.revenuePct + 10)}</div>
+  const slider = (attr: string, id: string, label: string, value: number, base: number, min: number, max: number, note: string, unit: 'gdp' | 'rate') => `
+    <div class="slider"><div class="lab"><span>${label}</span><b id="v-${id}">${value.toFixed(1)}%${unit === 'gdp' ? ` · ${money((n.gdp * value) / 100)}` : ''}</b></div>
+    <input type="range" id="s-${id}" ${attr}="${id}" min="${min.toFixed(1)}" max="${max.toFixed(1)}" step="${unit === 'rate' ? 0.5 : 0.1}" value="${value.toFixed(2)}">
+    <div class="base">${note}</div></div>`;
+  const spend = spendingPct(n), rev = revenuePct(n), def = deficitPct(n);
+  const t = sc.economy.tax[n.code];
+  const pr = sc.economy.policyRate[n.code];
+  const ratingNote = (n.ratingOutlook ? esc(n.ratingOutlook) + ' outlook · ' : '') + (n.ratingAgency === 'model' ? 'no agency rating; game estimate' : `${n.ratingAgency}${n.ratingIdx !== b.ratingIdx ? `, started ${RATINGS[b.ratingIdx]}` : ''} · Sep 2026`);
+  const taxNote: Record<TaxKey, string> = {
+    income: `Start ${b.taxes.income}% · ${n.provenance.income === 'data' ? 'top marginal rate' : 'estimate'}`,
+    corporate: `Start ${b.taxes.corporate}% · ${n.provenance.corporate === 'data' ? 'headline rate' : 'estimate'}`,
+    vat: `Start ${b.taxes.vat}%${t?.vatText ? ` · ${esc(t.vatText)}` : ''}`,
+    tariff: `Start ${b.taxes.tariff.toFixed(1)}% · ${n.code === 'USA' ? 'effective rate, Yale Budget Lab (Apr 2026)' : n.provenance.tariff === 'data' ? `trade-weighted, World Bank ${c.stats.tariffWeighted?.y ?? ''}` : 'estimate'}`,
+  };
+  return `<div class="grid">
+      ${kv('Credit rating', rating(n), ratingNote, ratingClass(n.ratingIdx))}
+      ${kv('10-year borrowing cost', pct(marketYield(n)), 'game model, from rating and central bank rate')}
+      ${kv('Central bank rate', pct(n.policyRate, 2), pr ? `started ${pr.rate}%${pr.union ? ' · ' + esc(pr.union) : ''} · sets itself (game model)` : 'no data; game model')}
+      ${kv('Inflation', pct(n.inflation), 'IMF start ' + pct(b.inflation))}
+    </div>
+    <div><h3>Taxes</h3><div style="display:grid;gap:12px">
+      ${TAX_KEYS.map((k) => `<div>${slider('data-tax', k, TAX_LABEL[k] + ' ' + tag(n.provenance[k]), n.taxes[k], b.taxes[k], 0, Math.max(b.taxes[k] * 2, b.taxes[k] + 15, k === 'vat' ? 30 : 20), taxNote[k], 'rate')}</div>`).join('')}
+    </div><p class="note" style="margin-top:6px">Rates: <a href="${esc(sc.economy.sources.tax.url)}" target="_blank" rel="noopener">${esc(sc.economy.sources.tax.label)}</a>. Revenue from each tax follows ${n.provenance.mix === 'data' ? 'the country\'s tax structure (World Bank, central government)' : 'a typical tax structure (estimate)'}; how revenue responds to rate changes is a game model.</p></div>
     <div><h3>Spending, % of GDP per year</h3><div style="display:grid;gap:12px">
-    ${BUDGET_KEYS.map((k) => slider(k, BUDGET_LABEL[k], n.budget[k], b.budget[k], 0, Math.max(b.budget[k] * 2.5, b.budget[k] + 6))).join('')}</div></div>
+    ${BUDGET_KEYS.map((k) => slider('data-budget', k, BUDGET_LABEL[k] + ' ' + tag(n.provenance[k]), n.budget[k], b.budget[k], 0, Math.max(b.budget[k] * 2.5, b.budget[k] + 6), `Start ${b.budget[k].toFixed(1)}% of GDP${n.provenance[k] === 'data' ? ` · ${k === 'defense' ? 'SIPRI' : 'World Bank'}` : ''}`, 'gdp')).join('')}</div></div>
     <div class="ledger">
-      <div><span>Revenue</span><b class="num">${money((n.gdp * n.revenuePct) / 100)}</b></div>
+      <div><span>Revenue</span><b class="num">${money((n.gdp * rev) / 100)} · ${rev.toFixed(1)}%</b></div>
       <div><span>Programme spending</span><b class="num">${money((n.gdp * (spend - interestPct(n))) / 100)}</b></div>
-      <div><span>Interest on debt (${n.interestRate.toFixed(1)}%)</span><b class="num">${money((n.gdp * interestPct(n)) / 100)}</b></div>
+      <div><span>Interest on debt (${n.interestRate.toFixed(1)}% average)</span><b class="num">${money((n.gdp * interestPct(n)) / 100)}</b></div>
       <div class="tot"><span>${def > 0 ? 'Deficit' : 'Surplus'}</span><b class="num ${def > 0 ? 'down' : 'up'}">${money(Math.abs((n.gdp * def) / 100))} · ${Math.abs(def).toFixed(1)}% of GDP</b></div>
       <div><span>Debt</span><b class="num">${money(n.debt)} · ${debtPct(n).toFixed(0)}% of GDP</b></div>
     </div>
     <div><h3>Public mood (game model)</h3>
       <div class="slider"><div class="lab"><span>Approval</span><b>${Math.round(n.approval)}%</b></div><div class="meter" style="--c:${n.approval < 35 ? 'var(--bad)' : 'var(--good)'}"><i style="width:${n.approval}%"></i></div></div>
       <div class="slider" style="margin-top:8px"><div class="lab"><span>Stability</span><b>${Math.round(n.stability)}%</b></div><div class="meter" style="--c:${n.stability < 35 ? 'var(--bad)' : 'var(--accent)'}"><i style="width:${n.stability}%"></i></div></div></div>
-    <p class="note">Totals start from the IMF's October 2026 figures. The split between categories is an estimate from typical government budgets until per-country data is added. Infrastructure and education lift growth; higher taxes slow it and cost approval; health and social spending raise approval.</p>`;
-  return h;
+    <p class="note">Totals start from the IMF's October 2026 figures. Infrastructure and education lift growth; corporate tax weighs most on growth, VAT and income tax most on approval. Ratings are reviewed every six months; the central bank raises rates when inflation rises.</p>`;
+}
+
+function tradeView(): string {
+  const p = st!.player, n = st!.nations[p];
+  const tot = tradeTotals(sc, st!, p);
+  const src = sc.trade.reporters[p];
+  const partners = Object.keys(sc.trade.flows[p] || {}).map((b) => ({ b, x: exportsTo(sc, st!, p, b), m: exportsTo(sc, st!, b, p) }))
+    .sort((a, b2) => b2.x + b2.m - (a.x + a.m)).slice(0, 12);
+  const max = Math.max(1e-9, ...partners.map((q) => Math.max(q.x, q.m)));
+  const e = sc.economy.energy[p] || {};
+  const oilNow = netOilBn(sc, p, st!.oil.price);
+  const twh = (k: keyof typeof e) => (e[k] ? Math.round(e[k]!.v).toLocaleString('en-US') + ' TWh' : '—');
+  const selfSuff = e.oil_production && e.oil_consumption ? Math.round((e.oil_production.v / Math.max(1, e.oil_consumption.v)) * 100) : null;
+  const onMe = st!.sanctions.filter((s) => s.target === p);
+  const byMe = st!.sanctions.filter((s) => s.by === p);
+  const groupBy = (list: typeof onMe, key: 'by' | 'target') => [...new Set(list.map((s) => s[key]))].map((x) => sc.countries[x]?.name || x);
+  return `<div class="grid">
+      ${kv('Exports', money(tot.exports), src ? `${src.mirror ? 'partners\' reports' : 'UN Comtrade'} · ${src.year ?? ''}` : '')}
+      ${kv('Imports', money(tot.imports), src ? `${src.mirror ? 'partners\' reports' : 'UN Comtrade'} · ${src.year ?? ''}` : '')}
+      ${kv('Trade balance', `<span class="${tot.exports >= tot.imports ? 'up' : 'down'}">${money(tot.exports - tot.imports)}</span>`, 'goods only')}
+      ${kv('Trade, % of GDP', pct(((tot.exports + tot.imports) / n.gdp) * 100, 0), 'goods exports + imports')}
+    </div>
+    <div><h3>Oil and energy</h3><div class="grid">
+      ${kv('Brent crude', '$' + st!.oil.price.toFixed(2), st!.oil.hormuzOpen ? 'Strait of Hormuz reopened (game event)' : `Strait of Hormuz closed · started $${st!.oil.start.toFixed(2)} on ${fmtDate(sc.economy.policy.oil.date)}`)}
+      ${kv(oilNow >= 0 ? 'Net oil exports' : 'Net oil imports', money(Math.abs(oilNow)) + '/yr', 'at today\'s price')}
+      ${kv('Oil production', twh('oil_production'), e.oil_production ? 'Energy Institute · ' + e.oil_production.y : '')}
+      ${kv('Oil use', twh('oil_consumption'), selfSuff !== null ? `${selfSuff}% self-sufficient` : '')}
+      ${kv('Gas production', twh('gas_production'), e.gas_production ? String(e.gas_production.y) : '')}
+      ${kv('Low-carbon power', e.renewables_share_elec ? pct((e.renewables_share_elec.v || 0) + (e.nuclear_share_elec?.v || 0), 0) : '—', e.renewables_share_elec ? `renewables + nuclear · ${e.renewables_share_elec.y}` : '')}
+    </div><p class="note" style="margin-top:6px">${esc(sc.economy.policy.oil.note)} Each month there is a chance the strait reopens (game model).</p></div>
+    <div><h3>Top trading partners</h3><div class="partners">${partners.map((q) => {
+      const s = sanctioned(st!, p, q.b), them = sanctioned(st!, q.b, p);
+      return `<div class="partner"><button class="pname" data-focus="${q.b}">${flagImg(sc.countries[q.b], '')}<b>${esc(sc.countries[q.b]?.name || q.b)}</b></button>
+        <div class="bars"><i class="x" style="width:${(q.x / max) * 100}%"></i><i class="m" style="width:${(q.m / max) * 100}%"></i></div>
+        <span class="note">Exports ${money(q.x)} · imports ${money(q.m)}${them ? ' · <b class="down">sanctions you</b>' : ''}</span>
+        <button class="btn small ${s ? '' : 'danger'}" data-act="${s ? 'lift' : 'sanction'}" data-v="${q.b}">${s ? 'Lift sanctions' : 'Sanction'}</button></div>`;
+    }).join('')}</div>
+    <p class="note" style="margin-top:6px"><a href="${esc(sc.trade.sourceUrl)}" target="_blank" rel="noopener">${esc(sc.trade.source)}</a>. Raising your tariff cuts imports by about 2% per point and sanctions cut trade by 70–90% over several months (game model).</p></div>
+    <div><h3>Sanctions</h3>
+      <p class="note">${onMe.length ? `<b>On ${esc(sc.countries[p].name)}:</b> ${groupBy(onMe, 'by').map(esc).join(', ')}.` : `No major sanctions on ${esc(sc.countries[p].name)}.`}</p>
+      ${byMe.length ? `<p class="note"><b>By ${esc(sc.countries[p].name)}:</b> ${byMe.map((s) => `${esc(sc.countries[s.target]?.name || s.target)}${s.player ? ' (you)' : ''} <button class="btn small" data-act="lift" data-v="${s.target}">Lift</button>`).join(' ')}</p>` : ''}
+      ${sc.economy.policy.sanctions.filter((x) => x.target === p || onMe.some((o) => o.target === x.target)).map((x) => `<p class="src">${esc(x.note)} ${x.sources.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">[${i + 1}]</a>`).join(' ')}</p>`).join('')}
+    </div>`;
 }
 
 function militaryView(): string {
@@ -379,6 +489,11 @@ const RANKS: Record<string, { label: string; get: (n: Nation) => number; fmt: (v
   troops: { label: 'Active troops', get: (n) => n.active, fmt: people },
   power: { label: 'Military power (model)', get: militaryPower, fmt: (v) => v.toLocaleString('en-US') },
   approval: { label: 'Approval (model)', get: (n) => n.approval, fmt: (v) => pct(v, 0) },
+  rating: { label: 'Credit rating', get: (n) => -n.ratingIdx, fmt: (v) => RATINGS[-v] },
+  rate: { label: 'Central bank rate', get: (n) => n.policyRate, fmt: (v) => pct(v, 2) },
+  inflation: { label: 'Inflation', get: (n) => n.inflation, fmt: (v) => pct(v) },
+  exports: { label: 'Goods exports', get: (n) => tradeTotals(sc, st!, n.code).exports, fmt: money },
+  oil: { label: 'Net oil exports', get: (n) => netOilBn(sc, n.code, st!.oil.price), fmt: (v) => money(v) + '/yr' },
 };
 function rankRow(i: number, code: string, v: string) {
   const c = sc.countries[code];
@@ -393,7 +508,11 @@ function worldView(): string {
     <div class="rank">${list.slice(0, 25).map((x, i) => rankRow(i + 1, x.code, r.fmt(x.v))).join('')}${mine >= 25 ? rankRow(mine + 1, st!.player, r.fmt(list[mine].v)) : ''}</div>
     ${situationView()}
     <div class="news"><h3>News</h3>${st!.news.slice(0, 30).map((x) => `<p class="${x.tone || ''}"><time>${fmtDate(x.date)}</time>${esc(x.text)}</p>`).join('')}</div>
-    <div><h3>Data sources</h3>${Object.values(sc.sources).map((s) => `<p class="note">${esc(s)}</p>`).join('')}<p class="note">${esc(sc.conflicts.source)}</p><p class="note">Control areas: DeepStateMap.Live (Ukraine), Natural Earth (breakaway areas), news reports (Sudan) — see each area for its source.</p><p class="note">${esc(globe.attribution)}</p></div>`;
+    <div><h3>Data sources</h3>${Object.values(sc.sources).map((s) => `<p class="note">${esc(s)}</p>`).join('')}<p class="note">${esc(sc.conflicts.source)}</p><p class="note">Control areas: DeepStateMap.Live (Ukraine), Natural Earth (breakaway areas), news reports (Sudan) — see each area for its source.</p><p class="note">${esc(globe.attribution)}</p>
+      ${Object.values(sc.economy.sources).map((x) => `<p class="note"><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a></p>`).join('')}
+      <p class="note"><a href="${esc(sc.trade.sourceUrl)}" target="_blank" rel="noopener">${esc(sc.trade.source)}</a></p>
+      <p class="note">World Bank WDI: government health and education spending, tax structure, applied tariffs.</p>
+      <p class="note">Oil price, US tariff level and sanctions in force: news and official sources listed in the Trade tab and in data-overrides/trade-2026-10.json.</p></div>`;
   return h;
 }
 
@@ -412,12 +531,19 @@ function bindSliders() {
   const n = st.nations[st.player];
   document.querySelectorAll<HTMLInputElement>('input[data-budget]').forEach((inp) => {
     inp.addEventListener('input', () => {
-      const k = inp.dataset.budget!, v = Number(inp.value);
-      if (k === 'revenue') n.revenuePct = v;
-      else n.budget[k as BudgetKey] = v;
+      const k = inp.dataset.budget! as BudgetKey, v = Number(inp.value);
+      n.budget[k] = v;
       $('v-' + k).textContent = `${v.toFixed(1)}% · ${money((n.gdp * v) / 100)}`;
     });
     inp.addEventListener('change', () => { save(); renderSheet(); });
+  });
+  document.querySelectorAll<HTMLInputElement>('input[data-tax]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const k = inp.dataset.tax! as TaxKey, v = Number(inp.value);
+      n.taxes[k] = v;
+      $('v-' + k).textContent = `${v.toFixed(1)}%`;
+    });
+    inp.addEventListener('change', () => { if (inp.dataset.tax === 'tariff') touchAllPartners(sc, st!); save(); renderSheet(); });
   });
   const tr = document.querySelector<HTMLInputElement>('input[data-troops]');
   tr?.addEventListener('input', () => { n.targetActive = Number(tr.value); $('v-troops').textContent = people(n.targetActive); });
@@ -442,10 +568,10 @@ function tick() {
       if (next.slice(0, 7) !== st.date.slice(0, 7)) {
         const p = st.nations[st.player];
         const before = { gdp: p.gdp, approval: p.approval, debtPct: debtPct(p) };
-        stepMonth(st);
+        const world = stepMonth(st, sc);
         st.date = next;
         recordHistory(st);
-        for (const r of playerReport(before, p).reverse()) st.news.unshift({ date: st.date, ...r });
+        for (const r of [...world, ...playerReport(before, p)].reverse()) st.news.unshift({ date: st.date, ...r });
         st.news = st.news.slice(0, 120);
         changedMonth = true;
       } else st.date = next;
@@ -461,7 +587,7 @@ function tick() {
 // Save / load (browser storage; per device)
 function save() { try { if (st) localStorage.setItem(SAVE_KEY, JSON.stringify(st)); } catch { /* storage full or blocked */ } }
 function loadSave(): GameState | null {
-  try { const s = localStorage.getItem(SAVE_KEY); const g = s ? (JSON.parse(s) as GameState) : null; return g && g.version === 1 && sc.countries[g.player] ? g : null; } catch { return null; }
+  try { const s = localStorage.getItem(SAVE_KEY); const g = s ? (JSON.parse(s) as GameState) : null; return g && g.version === 2 && sc.countries[g.player] ? g : null; } catch { return null; }
 }
 
 function startGame(g: GameState) {
@@ -499,6 +625,11 @@ document.addEventListener('click', (e) => {
     const g = loadSave(); if (g) startGame(g);
   } else if (el.dataset.act === 'home' && st) {
     focus = st.player; tab = 'country'; sheetMin = false; globe.select(st.player); globe.flyTo(st.player); recolor(); renderSheet();
+  } else if ((el.dataset.act === 'sanction' || el.dataset.act === 'lift') && st && el.dataset.v) {
+    const target = el.dataset.v;
+    if (el.dataset.act === 'sanction') { imposeSanctions(st, target); st.news.unshift({ date: st.date, text: `You imposed sanctions on ${sc.countries[target]?.name}. Trade between you will fall over the coming months.`, tone: 'bad' }); }
+    else { liftSanctions(st, target); st.news.unshift({ date: st.date, text: `You lifted sanctions on ${sc.countries[target]?.name}.`, tone: 'good' }); }
+    save(); renderSheet();
   } else if (el.dataset.act === 'sheet') {
     sheetMin = !sheetMin; renderSheet();
   }

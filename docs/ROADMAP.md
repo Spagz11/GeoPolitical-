@@ -10,12 +10,12 @@ seeded from real, sourced data, with modelled values labelled as such.
 - 48 active conflicts with tiers and death tolls; starting-situation briefing.
 - Still to add: Gaza's yellow line, Israel's zone in southern Syria, Myanmar and the Sahel (needs sub-national control data); conflict belligerents (not just locations); effects of war on the simulation (front lines moving, occupation, refugees, blockades such as Hormuz on trade and oil prices).
 
-## 0.3 — Real budgets and economies
-- Per-country spending breakdowns from IMF/OECD COFOG instead of the generic split.
-- Tax types (income, corporate, VAT, tariffs) with their real rates.
-- Trade partners and flows (UN Comtrade / IMF DOTS), sanctions and tariffs that change them.
-- Credit ratings, bond yields and default risk; central bank policy rates and currencies.
-- Energy: oil, gas and electricity production and dependence.
+## 0.3 — Real budgets and economies (done)
+- Real tax rates and tax structure; health, education and defence spending from data.
+- Bilateral trade (UN Comtrade 2025), sanctions in force, player tariffs and sanctions.
+- Credit ratings (S&P/Fitch/Moody's), central bank rates with a Taylor-rule central bank, ECB for the euro area.
+- Energy balances and an oil price that starts at the real level with Hormuz closed.
+- Still to add: social protection and infrastructure spending from COFOG/ILO data (currently estimates); exchange rates and currency crises; per-partner tariffs and retaliation by AI governments; a default and IMF-programme path; gas and LNG prices; the IMF's own oil-price assumption.
 
 ## 0.4 — Diplomacy
 - Real alliances and blocs: NATO, EU, CSTO, SCO, BRICS, AU, ASEAN, GCC, AUKUS, Quad.

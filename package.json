@@ -11,9 +11,11 @@
     "data:stats": "node scripts/fetch-stats.mjs",
     "data:leaders": "node scripts/fetch-leaders.mjs",
     "data:merge": "node scripts/merge-countries.mjs",
-    "data": "npm run data:control && npm run data:geo && npm run data:stats && npm run data:leaders && npm run data:merge && npm run data:conflicts",
+    "data": "npm run data:control && npm run data:geo && npm run data:stats && npm run data:leaders && npm run data:merge && npm run data:conflicts && npm run data:economy && npm run data:trade",
     "data:control": "node scripts/fetch-control.mjs",
-    "data:conflicts": "node scripts/fetch-conflicts.mjs"
+    "data:conflicts": "node scripts/fetch-conflicts.mjs",
+    "data:economy": "node scripts/fetch-economy.mjs",
+    "data:trade": "node scripts/fetch-trade.mjs"
   },
   "dependencies": {
     "three": "^0.170.0"
