@@ -13,12 +13,15 @@ The owner is building this to become a detailed, in-depth game; early playtests 
 
 ## Layout
 - `index.html`, `src/` — the app (Vite + TypeScript + three.js, no framework).
-  - `src/globe.ts` — globe rendering, labels, touch controls, picking. Country colours go through a palette texture (one texel per map unit).
+  - `src/globe.ts` — globe rendering, labels, touch controls, picking. Countries are transparent overlays over the imagery; colour and opacity per map unit go through a palette texture. Control areas are extra map units (`status: 'control'`) drawn hatched, with their rings as front lines.
+  - `src/tiles.ts` — satellite tile layer (EOX Sentinel-2 cloudless, Web Mercator tiles on the sphere, level of detail, ancestor fallback while loading).
   - `src/sim/model.ts` — the simulation. Pure data in, data out; no DOM.
   - `src/main.ts` — UI, game loop, saving (localStorage key `geopolitical.save.v1`).
   - `src/data.ts` — scenario types and loader.
 - `scripts/` — data pipeline (see README). Outputs are committed in `public/data/` and `public/flags/`.
 - `data-overrides/leaders-2026-10.json` — leaders checked by hand against news reports (with source links). Wikidata is the fallback.
+- `data-overrides/control-2026-10.json` — Sudan control by state, Natural Earth breakaway areas to use, the start-date briefing and areas described but not drawn, all with sources.
+- Base map = internationally recognised borders (Crimea → Ukraine, Golan → Syria are moved in build-geometry.mjs); de facto control is the overlay layer.
 - `.github/workflows/deploy.yml` — GitHub Pages deploy on push to `main`.
 
 ## Gotchas
@@ -26,6 +29,8 @@ The owner is building this to become a detailed, in-depth game; early playtests 
 - Wikimedia thumbnails (thumb.wikimedia.org) may be blocked; flags are downloaded as SVG from upload.wikimedia.org and rendered to PNG with Playwright (`NODE_PATH=$(npm root -g)`).
 - three.js colour management is switched off on purpose so CSS colours appear unchanged on the globe.
 - Natural Earth abbreviates some names; `merge-countries.mjs` picks the shortest unabbreviated name.
+- Overlays and lines sit only metres above the surface (the camera can come down to ~8 km); the ocean sphere just below writes depth so far-side overlays stay hidden. Tiles do not write depth.
+- Testing imagery with Playwright here needs `proxy: { server: process.env.HTTPS_PROXY }` and `ignoreHTTPSErrors` (test only).
 
 ## Check before committing
 `npm run build` (type-checks, then builds).

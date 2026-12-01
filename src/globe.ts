@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Scenario } from './data';
+import { TileLayer, IMAGERY } from './tiles';
 
 const D2R = Math.PI / 180;
 // Colours are given as CSS sRGB values and must come out unchanged, like the rest of the UI.
@@ -20,6 +21,7 @@ export interface GlobeTheme {
   ocean: string;
   oceanEdge: string;
   border: string;
+  front: string;
   selectBorder: string;
   atmosphere: string;
   label: string;
@@ -27,27 +29,35 @@ export interface GlobeTheme {
 }
 
 export interface GlobeEvents {
-  onPick(countryCode: string | null): void;
+  /** A tap on the globe: the country (de jure) under the finger, and the map unit hit. */
+  onPick(countryCode: string | null, unitIndex: number | null): void;
 }
 
+// Heights above the surface (globe radius = 1 ≈ 6,371 km). Kept tiny so the camera can come down
+// close; the ocean sphere below writes depth so that far-side overlays stay hidden.
+const R_FILL = 1 + 2e-6;
+const R_FILL_STEP = 1.2e-6;
+const R_LINE = 1 + 2.4e-5;
+
 /**
- * The 3D globe: country fills (coloured per map unit through a palette texture), border lines,
- * labels drawn on a 2D overlay, and touch/mouse controls. Rendering happens only when something
- * changes, to save battery.
+ * The 3D globe: satellite imagery, country overlays (tints for the player, selection and data map
+ * modes; hatching for occupied and contested areas), border and front lines, labels, and touch
+ * controls. Rendering happens only when something changes, to save battery.
  */
 export class Globe {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
+  private camera = new THREE.PerspectiveCamera(32, 1, 0.01, 20);
   private palette: THREE.DataTexture;
   private paletteData: Uint8Array;
   private landMat: THREE.ShaderMaterial;
   private oceanMat: THREE.ShaderMaterial;
   private atmoMat: THREE.ShaderMaterial;
   private borders: THREE.LineSegments;
+  private fronts: THREE.LineSegments;
   private selBorders: THREE.LineSegments | null = null;
+  private tiles: TileLayer;
   private labels: CanvasRenderingContext2D;
-  private unitIndex = new Map<string, number>();
   private ringsByUnit: number[][] = [];
   private pickOrder: number[] = [];
   private countryLabel = new Map<string, { lon: number; lat: number; area: number }>();
@@ -62,15 +72,15 @@ export class Globe {
 
   selected: string | null = null;
   player: string | null = null;
-  labelFilter: (code: string) => boolean = () => true;
+  readonly attribution = IMAGERY.attribution;
 
   constructor(private canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement, private sc: Scenario, private theme: GlobeTheme, private ev: GlobeEvents) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: false });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.labels = labelCanvas.getContext('2d')!;
-    sc.units.forEach((u, i) => this.unitIndex.set(u.id, i));
+    const g = sc.geo;
 
-    // ---- Ocean and atmosphere
+    // ---- Ocean sphere (also the depth occluder for the far side) and atmosphere
     this.oceanMat = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color(theme.ocean) }, uEdge: { value: new THREE.Color(theme.oceanEdge) } },
       vertexShader: `varying vec3 vN; varying vec3 vV;
@@ -78,7 +88,9 @@ export class Globe {
       fragmentShader: `uniform vec3 uColor; uniform vec3 uEdge; varying vec3 vN; varying vec3 vV;
         void main(){ float f = pow(1.-max(dot(vN,vV),0.),2.2); gl_FragColor = vec4(mix(uColor,uEdge,f),1.); }`,
     });
-    this.scene.add(new THREE.Mesh(new THREE.SphereGeometry(0.999, 128, 96), this.oceanMat));
+    const ocean = new THREE.Mesh(new THREE.SphereGeometry(0.9985, 160, 120), this.oceanMat);
+    ocean.renderOrder = 0;
+    this.scene.add(ocean);
     this.atmoMat = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color(theme.atmosphere) } },
       vertexShader: `varying vec3 vN; varying vec3 vV;
@@ -89,68 +101,84 @@ export class Globe {
     });
     this.scene.add(new THREE.Mesh(new THREE.SphereGeometry(1.09, 96, 64), this.atmoMat));
 
-    // ---- Land: one mesh for every map unit; colour comes from the palette texture.
-    const g = sc.geo;
+    // ---- Satellite imagery
+    this.tiles = new TileLayer(this.scene, IMAGERY, this.renderer.capabilities.getMaxAnisotropy());
+    this.tiles.onLoad = () => { this.dirty = true; };
+
+    // ---- Country and control-area overlays: colour and opacity per map unit from a palette.
     const nV = g.meshPos.length / 2;
     const pos = new Float32Array(nV * 3);
     const unitAttr = new Float32Array(nV);
+    const hatch = new Float32Array(nV);
     for (let i = 0; i < nV; i++) {
-      const u = g.meshUnit[i];
-      // Smaller units sit fractionally higher so enclaves (Lesotho, San Marino…) stay on top.
-      const r = 1.0003 + 0.00022 * Math.floor(sc.units[u].layer / 50);
+      const ui = g.meshUnit[i], u = sc.units[ui];
+      const isControl = u.status === 'control';
+      // Smaller units sit fractionally higher so enclaves stay on top; control areas above all.
+      const r = R_FILL + R_FILL_STEP * (isControl ? 8 : Math.min(6, Math.floor(u.layer / 50)));
       const p = toXYZ(g.meshPos[2 * i], g.meshPos[2 * i + 1], r);
       pos[3 * i] = p.x; pos[3 * i + 1] = p.y; pos[3 * i + 2] = p.z;
-      unitAttr[i] = u;
+      unitAttr[i] = ui;
+      hatch[i] = isControl ? 1 : 0;
     }
     const land = new THREE.BufferGeometry();
     land.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     land.setAttribute('aUnit', new THREE.BufferAttribute(unitAttr, 1));
+    land.setAttribute('aHatch', new THREE.BufferAttribute(hatch, 1));
     land.setIndex(new THREE.BufferAttribute(g.meshIdx, 1));
     const PW = 256, PH = Math.ceil(sc.units.length / PW);
     this.paletteData = new Uint8Array(PW * PH * 4);
     this.palette = new THREE.DataTexture(this.paletteData, PW, PH, THREE.RGBAFormat);
     this.palette.magFilter = this.palette.minFilter = THREE.NearestFilter;
     this.landMat = new THREE.ShaderMaterial({
-      uniforms: { uPalette: { value: this.palette }, uPW: { value: PW }, uPH: { value: PH }, uLight: { value: new THREE.Vector3() } },
-      vertexShader: `attribute float aUnit; varying float vUnit; varying vec3 vN;
-        void main(){ vUnit = aUnit; vN = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-      fragmentShader: `uniform sampler2D uPalette; uniform float uPW; uniform float uPH; uniform vec3 uLight; varying float vUnit; varying vec3 vN;
+      uniforms: { uPalette: { value: this.palette }, uPW: { value: PW }, uPH: { value: PH }, uStripe: { value: 10 } },
+      vertexShader: `attribute float aUnit; attribute float aHatch; varying float vUnit; varying float vHatch;
+        void main(){ vUnit = aUnit; vHatch = aHatch; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader: `uniform sampler2D uPalette; uniform float uPW; uniform float uPH; uniform float uStripe; varying float vUnit; varying float vHatch;
         void main(){
           float u = floor(vUnit + 0.5);
-          vec2 uv = vec2((mod(u, uPW) + 0.5) / uPW, (floor(u / uPW) + 0.5) / uPH);
-          vec4 c = texture2D(uPalette, uv);
-          float l = 0.86 + 0.16 * max(dot(normalize(vN), uLight), 0.0);
-          gl_FragColor = vec4(c.rgb * l, 1.0);
+          vec4 c = texture2D(uPalette, vec2((mod(u, uPW) + 0.5) / uPW, (floor(u / uPW) + 0.5) / uPH));
+          float a = c.a;
+          if (vHatch > 0.5) { a *= fract((gl_FragCoord.x + gl_FragCoord.y) / uStripe) < 0.38 ? 1.0 : 0.08; }
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(c.rgb, a);
         }`,
-      side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
     });
-    this.scene.add(new THREE.Mesh(land, this.landMat));
+    const landMesh = new THREE.Mesh(land, this.landMat);
+    landMesh.renderOrder = 2;
+    landMesh.frustumCulled = false;
+    this.scene.add(landMesh);
 
-    // ---- Borders from the polygon rings
+    // ---- Borders (countries) and front lines (control areas)
     const nR = g.ringTable.length / 4;
-    let segs = 0;
-    for (let r = 0; r < nR; r++) segs += g.ringTable[4 * r + 1];
-    const bpos = new Float32Array(segs * 6);
-    let o = 0;
+    const bpts: number[] = [], fpts: number[] = [];
     for (let r = 0; r < nR; r++) {
       const start = g.ringTable[4 * r], count = g.ringTable[4 * r + 1], unit = g.ringTable[4 * r + 2];
       (this.ringsByUnit[unit] ||= []).push(r);
+      const out = sc.units[unit].status === 'control' ? fpts : bpts;
       for (let k = 0; k < count; k++) {
         const a = start + k, b = start + ((k + 1) % count);
-        const p = toXYZ(g.ringCoords[2 * a], g.ringCoords[2 * a + 1], 1.0016);
-        const q = toXYZ(g.ringCoords[2 * b], g.ringCoords[2 * b + 1], 1.0016);
-        bpos.set([p.x, p.y, p.z, q.x, q.y, q.z], o); o += 6;
+        const p = toXYZ(g.ringCoords[2 * a], g.ringCoords[2 * a + 1], R_LINE), q = toXYZ(g.ringCoords[2 * b], g.ringCoords[2 * b + 1], R_LINE);
+        out.push(p.x, p.y, p.z, q.x, q.y, q.z);
       }
     }
-    const bg = new THREE.BufferGeometry();
-    bg.setAttribute('position', new THREE.BufferAttribute(bpos, 3));
-    this.borders = new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: theme.border, transparent: true, opacity: 0.75 }));
-    this.scene.add(this.borders);
+    const lines = (pts: number[], color: string, opacity: number, order: number) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      const m = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+      m.renderOrder = order;
+      m.frustumCulled = false;
+      this.scene.add(m);
+      return m;
+    };
+    this.borders = lines(bpts, theme.border, 0.7, 3);
+    this.fronts = lines(fpts, theme.front, 0.95, 4);
 
-    // Pick order: smallest units first, so enclaves win over the country around them.
+    // Pick order: control areas first, then smallest units, so enclaves win.
     this.pickOrder = sc.units.map((_, i) => i).sort((a, b) => sc.units[b].layer - sc.units[a].layer);
-    // Label anchor: the label point of each country's largest unit.
+    // Label anchor: the label point of each country's largest unit (not control overlays).
     for (const u of sc.units) {
+      if (u.status === 'control') continue;
       const cur = this.countryLabel.get(u.country);
       if (!cur || u.areaKm2 > cur.area) this.countryLabel.set(u.country, { lon: u.label[0], lat: u.label[1], area: u.areaKm2 });
     }
@@ -172,24 +200,21 @@ export class Globe {
     (this.oceanMat.uniforms.uEdge.value as THREE.Color).set(theme.oceanEdge);
     (this.atmoMat.uniforms.uColor.value as THREE.Color).set(theme.atmosphere);
     (this.borders.material as THREE.LineBasicMaterial).color.set(theme.border);
+    (this.fronts.material as THREE.LineBasicMaterial).color.set(theme.front);
     if (this.selBorders) (this.selBorders.material as THREE.LineBasicMaterial).color.set(theme.selectBorder);
-    this.renderer.setClearColor(theme.background);
     this.dirty = true;
   }
 
-  /** Set the fill colour of every map unit from a per-country colour function. */
-  colorCountries(colorOf: (code: string) => string) {
-    const cache = new Map<string, THREE.Color>();
+  /** Set colour and opacity (0–1) of every map unit. */
+  paint(style: (unitIndex: number) => [string, number]) {
     const tmp = new THREE.Color();
-    this.sc.units.forEach((u, i) => {
-      let c = cache.get(u.country);
-      if (!c) { c = new THREE.Color(colorOf(u.country)); cache.set(u.country, c); }
-      tmp.copy(c);
-      if (u.country === this.selected) tmp.lerp(new THREE.Color('#ffffff'), 0.32);
+    this.sc.units.forEach((_, i) => {
+      const [c, a] = style(i);
+      tmp.set(c);
       this.paletteData[4 * i] = Math.round(tmp.r * 255);
       this.paletteData[4 * i + 1] = Math.round(tmp.g * 255);
       this.paletteData[4 * i + 2] = Math.round(tmp.b * 255);
-      this.paletteData[4 * i + 3] = 255;
+      this.paletteData[4 * i + 3] = Math.round(Math.max(0, Math.min(1, a)) * 255);
     });
     this.palette.needsUpdate = true;
     this.dirty = true;
@@ -201,19 +226,21 @@ export class Globe {
     if (code) {
       const g = this.sc.geo, pts: number[] = [];
       this.sc.units.forEach((u, ui) => {
-        if (u.country !== code) return;
+        if (u.country !== code || u.status === 'control') return;
         for (const r of this.ringsByUnit[ui] || []) {
           const start = g.ringTable[4 * r], count = g.ringTable[4 * r + 1];
           for (let k = 0; k < count; k++) {
             const a = start + k, b = start + ((k + 1) % count);
-            const p = toXYZ(g.ringCoords[2 * a], g.ringCoords[2 * a + 1], 1.0022), q = toXYZ(g.ringCoords[2 * b], g.ringCoords[2 * b + 1], 1.0022);
+            const p = toXYZ(g.ringCoords[2 * a], g.ringCoords[2 * a + 1], R_LINE * 1.000002), q = toXYZ(g.ringCoords[2 * b], g.ringCoords[2 * b + 1], R_LINE * 1.000002);
             pts.push(p.x, p.y, p.z, q.x, q.y, q.z);
           }
         }
       });
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      this.selBorders = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: this.theme.selectBorder }));
+      this.selBorders = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: this.theme.selectBorder, transparent: true, depthWrite: false }));
+      this.selBorders.renderOrder = 5;
+      this.selBorders.frustumCulled = false;
       this.scene.add(this.selBorders);
     }
     this.dirty = true;
@@ -223,11 +250,14 @@ export class Globe {
     const l = this.sc.countries[code]?.capitalLonLat || (this.countryLabel.get(code) ? [this.countryLabel.get(code)!.lon, this.countryLabel.get(code)!.lat] : null);
     if (!l) return;
     const area = this.countryLabel.get(code)?.area || 1e5;
-    const dist = Math.min(3.4, Math.max(1.5, 1.3 + Math.sqrt(area) / 1500));
-    let toLon = l[0];
+    this.flyToPoint(l[0], l[1], Math.min(3.4, Math.max(1.12, 1.06 + Math.sqrt(area) / 1500)), ms);
+  }
+
+  flyToPoint(lon: number, lat: number, dist: number, ms = 900) {
+    let toLon = lon;
     while (toLon - this.lon > 180) toLon -= 360;
     while (toLon - this.lon < -180) toLon += 360;
-    this.anim = { from: [this.lon, this.lat, this.dist], to: [toLon, Math.max(-70, Math.min(70, l[1])), dist], t0: performance.now(), ms };
+    this.anim = { from: [this.lon, this.lat, this.dist], to: [toLon, Math.max(-75, Math.min(75, lat)), dist], t0: performance.now(), ms };
     this.vLon = this.vLat = 0;
   }
 
@@ -242,7 +272,7 @@ export class Globe {
   invalidate() { this.dirty = true; }
 
   // ---------------------------------------------------------------------------------------------
-  private clampDist(d: number) { return Math.max(1.12, Math.min(4.2, d)); }
+  private clampDist(d: number) { return Math.max(1.0013, Math.min(4.2, d)); }
 
   private resize() {
     const el = this.canvas.parentElement!;
@@ -252,8 +282,8 @@ export class Globe {
     this.renderer.setSize(this.w, this.h, false);
     const lc = this.labels.canvas;
     lc.width = Math.round(this.w * this.dpr); lc.height = Math.round(this.h * this.dpr);
+    this.landMat.uniforms.uStripe.value = 9 * this.dpr;
     this.applyView();
-    this.dirty = true;
   }
 
   private applyView() {
@@ -281,7 +311,7 @@ export class Globe {
       this.lon = a + (x - a) * e; this.lat = b + (y - b) * e; this.dist = c + (z - c) * e + hop;
       if (t >= 1) this.anim = null;
       this.dirty = true;
-    } else if (Math.abs(this.vLon) > 0.001 || Math.abs(this.vLat) > 0.001) {
+    } else if (Math.abs(this.vLon) > 0.0001 || Math.abs(this.vLat) > 0.0001) {
       this.lon += this.vLon; this.lat = Math.max(-85, Math.min(85, this.lat + this.vLat));
       this.vLon *= 0.92; this.vLat *= 0.92;
       this.dirty = true;
@@ -292,10 +322,14 @@ export class Globe {
     this.camera.position.copy(cp);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(0, 0, 0);
-    // Soft light from the upper left of the view.
-    const light = new THREE.Vector3(-0.5, 0.6, 1).normalize().applyQuaternion(this.camera.quaternion);
-    (this.landMat.uniforms.uLight.value as THREE.Vector3).copy(light);
-    (this.borders.material as THREE.LineBasicMaterial).opacity = this.dist > 2.6 ? 0.55 : 0.8;
+    // Keep depth precision where it is needed when close to the ground.
+    const alt = this.dist - 1;
+    this.camera.near = Math.max(alt * 0.25, 0.00008);
+    this.camera.far = this.dist + 1.2;
+    this.camera.updateProjectionMatrix();
+    this.tiles.light.set(-0.5, 0.6, 1).normalize().applyQuaternion(this.camera.quaternion);
+    if (this.tiles.update(this.camera, this.h * this.dpr)) { /* more tiles on the way; onLoad redraws */ }
+    (this.borders.material as THREE.LineBasicMaterial).opacity = this.dist > 2.6 ? 0.5 : 0.75;
     this.renderer.setClearColor(this.theme.background);
     this.renderer.render(this.scene, this.camera);
     this.drawLabels();
@@ -307,22 +341,25 @@ export class Globe {
     ctx.clearRect(0, 0, this.w, this.h);
     const camDir = this.camera.position.clone().normalize();
     const placed: [number, number, number, number][] = [];
+    const alt = this.dist - 1;
     // Minimum country size to label at this zoom.
-    const minArea = Math.pow((this.dist - 1) * 900, 2) * 0.9;
+    const minArea = Math.pow(alt * 900, 2) * 0.9;
+    const horizon = 1 / this.dist; // cos of the angle to the horizon
     const items = [...this.countryLabel.entries()]
-      .filter(([code, l]) => (l.area >= minArea || code === this.selected || code === this.player) && this.labelFilter(code))
+      .filter(([code, l]) => l.area >= minArea || code === this.selected || code === this.player)
       .sort((a, b) => (b[0] === this.selected ? 1e12 : b[0] === this.player ? 1e11 : b[1].area) - (a[0] === this.selected ? 1e12 : a[0] === this.player ? 1e11 : a[1].area));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const [code, l] of items) {
-      const p = toXYZ(l.lon, l.lat, 1.003);
-      const facing = p.clone().normalize().dot(camDir);
-      if (facing < 0.35) continue;
+      const p = toXYZ(l.lon, l.lat, 1.0);
+      const facing = p.clone().dot(camDir);
+      if (facing < horizon + (1 - horizon) * 0.25) continue;
       const s = p.project(this.camera);
+      if (s.z > 1) continue;
       const x = (s.x * 0.5 + 0.5) * this.w, y = (-s.y * 0.5 + 0.5) * this.h;
       if (x < -50 || x > this.w + 50 || y < -20 || y > this.h + 20) continue;
-      const big = Math.sqrt(l.area) / ((this.dist - 1) * 900);
-      const size = Math.round(Math.max(10, Math.min(15, 9 + big * 1.6)));
+      const big = Math.sqrt(l.area) / (alt * 900);
+      const size = Math.round(Math.max(10, Math.min(16, 9 + big * 1.6)));
       const name = this.sc.countries[code]?.name || code;
       const strong = code === this.selected || code === this.player;
       ctx.font = `${strong ? 700 : 600} ${size}px Inter, system-ui, sans-serif`;
@@ -330,8 +367,9 @@ export class Globe {
       const box: [number, number, number, number] = [x - tw / 2 - 3, y - size / 2 - 2, x + tw / 2 + 3, y + size / 2 + 2];
       if (placed.some((b) => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]))) continue;
       placed.push(box);
-      ctx.globalAlpha = Math.min(1, (facing - 0.35) * 4);
+      ctx.globalAlpha = Math.min(1, (facing - horizon) * 6);
       ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
       ctx.strokeStyle = this.theme.labelHalo;
       ctx.strokeText(name, x, y);
       ctx.fillStyle = this.theme.label;
@@ -341,7 +379,7 @@ export class Globe {
   }
 
   // ---- Picking ----------------------------------------------------------------------------------
-  private pick(px: number, py: number): string | null {
+  private pick(px: number, py: number): number | null {
     const ndc = new THREE.Vector2((px / this.w) * 2 - 1, -(py / this.h) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera);
@@ -363,7 +401,7 @@ export class Globe {
         }
         if (c) inside = !inside; // holes flip the result back
       }
-      if (inside) return this.sc.units[ui].country;
+      if (inside) return ui;
     }
     return null;
   }
@@ -417,8 +455,12 @@ export class Globe {
       const p = pts.get(e.pointerId)!;
       if (e.type === 'pointerup' && pts.size === 1 && moved < 6 && performance.now() - downT < 500) {
         const now = performance.now();
-        if (now - lastTap < 300) { this.zoom(0.6); lastTap = 0; }
-        else { lastTap = now; this.ev.onPick(this.pick(p.x, p.y)); }
+        if (now - lastTap < 300) { this.zoom(0.5); lastTap = 0; }
+        else {
+          lastTap = now;
+          const ui = this.pick(p.x, p.y);
+          this.ev.onPick(ui === null ? null : this.sc.units[ui].country, ui);
+        }
       }
       if (performance.now() - lastMove.t > 80) { this.vLon = this.vLat = 0; }
       pts.delete(e.pointerId);
@@ -426,6 +468,6 @@ export class Globe {
     };
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
-    el.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom(e.deltaY > 0 ? 1.12 : 1 / 1.12); }, { passive: false });
+    el.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15); }, { passive: false });
   }
 }

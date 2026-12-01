@@ -19,6 +19,7 @@ const ne = JSON.parse(fs.readFileSync(path.join(CACHE, 'ne50.geojson'), 'utf8'))
 const units = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'data', 'units.json'), 'utf8'));
 const qids = {};
 units.forEach((u, i) => {
+  if (u.status === 'control') return;
   const p = ne[i].properties;
   if (u.status === 'territory' || u.status === 'disputed' || u.status === 'antarctica') return;
   if (u.country === (p.ISO_A3_EH !== '-99' ? p.ISO_A3_EH : p.ADM0_A3) || QID_OVERRIDES[u.country]) qids[u.country] = QID_OVERRIDES[u.country] || u.wikidata;

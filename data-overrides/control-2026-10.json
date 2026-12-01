@@ -1,0 +1,135 @@
+{
+  "_about": "Areas whose control on 1 October 2026 differs from the recognised border, where no ready-made map data exists. Each entry names its sources. Ukraine comes from DeepStateMap (see scripts/fetch-control.mjs); breakaway and administered areas from Natural Earth.",
+  "sudanStates": {
+    "_note": "Natural Earth's Sudan boundaries predate the 2013 re-creation of West Kordofan, which lies inside North and South Kordufan here.",
+    "rsf": [
+      "North Darfur",
+      "Western Darfur",
+      "Central Darfur",
+      "Southern Darfur",
+      "Eastern Darfur"
+    ],
+    "contested": [
+      "North Kordufan",
+      "South Kordufan",
+      "Blue Nile"
+    ],
+    "details": {
+      "North Darfur": "Held by the RSF since the fall of El Fasher in October 2025; army-aligned Joint Forces keep pockets in Dar Zaghawa in the north-west.",
+      "Western Darfur": "Held by the RSF.",
+      "Central Darfur": "Held by the RSF.",
+      "Southern Darfur": "Held by the RSF; Nyala is the seat of the RSF-led parallel government.",
+      "Eastern Darfur": "Held by the RSF.",
+      "North Kordufan": "Contested. The army holds El Obeid and was advancing in September 2026; the RSF holds the west of the region, including West Kordofan (Babanusa fell to the RSF in December 2025).",
+      "South Kordufan": "Contested. The army re-entered Kadugli and Dilling in January 2026, but the RSF and the SPLM-N (al-Hilu) hold much of the countryside, the roads between towns and the Kauda area.",
+      "Blue Nile": "Contested. The RSF and SPLM-N hold the south along the Ethiopian border around Kurmuk and Geissan; the army holds the north and Ed Damazin."
+    },
+    "sources": [
+      "https://www.aljazeera.com/news/2026/10/1/the-battle-for-kordofan-the-corridor-linking-sudans-east-and-west",
+      "https://www.sudanspost.com/territorial-control-map-as-of-september-25-2026/",
+      "https://sudantribune.com/article/318891",
+      "https://www.aljazeera.com/news/2026/8/13/sudan-army-says-rsf-advance-on-key-town-bordering-ethiopia",
+      "https://en.wikipedia.org/wiki/Siege_of_Babanusa"
+    ]
+  },
+  "naturalEarth": {
+    "Crimea": {
+      "skip": true,
+      "why": "Taken from DeepStateMap instead, together with the rest of occupied Ukraine."
+    },
+    "Abkhazia": {
+      "kind": "breakaway",
+      "controller": "RUS",
+      "claimant": "GEO",
+      "note": "Breakaway region under Russian-backed authorities, with Russian troops present; recognised as part of Georgia by almost all states."
+    },
+    "South Ossetia": {
+      "kind": "breakaway",
+      "controller": "RUS",
+      "claimant": "GEO",
+      "note": "Breakaway region under Russian-backed authorities, with Russian troops present; recognised as part of Georgia by almost all states."
+    },
+    "Transnistria": {
+      "kind": "breakaway",
+      "controller": "RUS",
+      "claimant": "MDA",
+      "note": "Breakaway region of Moldova with a Russian military presence."
+    },
+    "Golan Heights": {
+      "kind": "occupied",
+      "controller": "ISR",
+      "claimant": "SYR",
+      "note": "Held by Israel since 1967 and annexed in 1981; recognised by most states as Syrian territory under Israeli occupation."
+    },
+    "W. Sahara": {
+      "kind": "administered",
+      "controller": "MAR",
+      "claimant": "ESH",
+      "note": "About 80% is administered by Morocco, west of the sand berm; the Polisario Front's Sahrawi Republic holds the area east of it. Natural Earth draws the whole territory."
+    }
+  },
+  "notMapped": [
+    {
+      "area": "Gaza Strip",
+      "note": "Israel controlled about 60% of Gaza east of the moving 'yellow line' (53% under the October 2025 ceasefire). No reliable line geometry is available, so it is described, not drawn.",
+      "sources": [
+        "https://www.aa.com.tr/en/middle-east/netanyahu-says-israel-controls-60-of-gaza-exceeding-ceasefire-boundaries/3938532",
+        "https://www.timesofisrael.com/new-maps-provided-to-aid-groups-show-expanded-zone-of-idf-control-in-gaza/"
+      ]
+    },
+    {
+      "area": "Southern Syria",
+      "note": "Israeli forces have held a buffer zone beyond the Golan ceasefire line since December 2024.",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Israeli_invasion_of_Syria_(2024%E2%80%93present)"
+      ]
+    },
+    {
+      "area": "Myanmar",
+      "note": "Large parts of Rakhine, Kachin, Chin and northern Shan states are held by armed groups; no state-level split is drawn yet.",
+      "sources": []
+    }
+  ],
+  "briefing": [
+    {
+      "title": "Iran war and the Strait of Hormuz",
+      "text": "The war that began with US and Israeli strikes on 28 February 2026, in which Supreme Leader Ali Khamenei was killed, is in its seventh month. A June ceasefire framework expired in August without a deal; on 26 September President Trump rejected Iran's proposed road map. A US naval blockade of Iran continues and commercial traffic through the Strait of Hormuz has almost stopped: one transit was recorded on 20 September against about 85 a day before the crisis.",
+      "sources": [
+        "https://www.scrippsnews.com/us-news/iran-war/us-iran-60-day-ceasefire-agreement-expires-with-no-permanent-deal-in-sight",
+        "https://www.aljazeera.com/amp/news/liveblog/2026/9/29/iran-war-live-trump-says-he-did-not-offer-tehran-sanctions-relief",
+        "https://www.globalsecurity.org/military/ops/iran-war-20260927.htm"
+      ]
+    },
+    {
+      "title": "Russia–Ukraine war",
+      "text": "Russia holds about a fifth of Ukraine's recognised territory, including Crimea. Fighting continues along the front in the east and south. Ukraine appointed a new prime minister, Serhii Koretskyi, in July, ahead of what officials expect to be a hard winter for the energy grid.",
+      "sources": [
+        "https://deepstatemap.live/",
+        "https://euronews.com/my-europe/2026/07/16/ukrainian-parliament-appoints-serhii-koretskyi-as-prime-minister"
+      ]
+    },
+    {
+      "title": "Gaza",
+      "text": "The ceasefire of October 2025 holds in name, but Israeli forces have moved the 'yellow line' west and control about 60% of the Gaza Strip, up from 53% under the original terms.",
+      "sources": [
+        "https://www.aa.com.tr/en/middle-east/netanyahu-says-israel-controls-60-of-gaza-exceeding-ceasefire-boundaries/3938532",
+        "https://www.npr.org/2026/07/10/nx-s1-5887357/israel-gaza-war-trump-ceasefire-mili"
+      ]
+    },
+    {
+      "title": "Sudan",
+      "text": "The army holds Khartoum, the north, east and centre; the Rapid Support Forces hold almost all of Darfur and run a parallel government. The main fighting is in Kordofan, where the army was advancing in September, and in Blue Nile along the Ethiopian border.",
+      "sources": [
+        "https://www.aljazeera.com/news/2026/10/1/the-battle-for-kordofan-the-corridor-linking-sudans-east-and-west",
+        "https://www.sudanspost.com/territorial-control-map-as-of-september-25-2026/"
+      ]
+    },
+    {
+      "title": "Venezuela",
+      "text": "After a US military raid captured Nicolás Maduro in January 2026, Delcy Rodríguez governs as acting president. At the UN on 23 September she promised elections without giving a date, after meeting President Trump.",
+      "sources": [
+        "https://www.aljazeera.com/news/2026/9/24/venezuelas-delcy-rodriguez-promises-elections-at-un-gives-no-date"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import './styles.css';
-import { loadScenario, SOURCE_LABEL, type Country, type Scenario, type StatKey } from './data';
+import { loadScenario, SOURCE_LABEL, type Country, type Scenario, type StatKey, type Unit, type Conflict } from './data';
 import { Globe, type GlobeTheme } from './globe';
 import {
   BUDGET_KEYS, BUDGET_LABEL, newGame, stepMonth, recordHistory, playerReport, spendingPct, interestPct, deficitPct, debtPct,
@@ -22,7 +22,7 @@ let speed = 0; // 0 paused, otherwise index into SPEEDS
 const SPEEDS = [0, 1, 6, 20]; // days per second
 let rankMetric = 'gdp';
 let sheetMin = false;
-let polColor = new Map<string, number>();
+let focusArea: string | null = null; // control area tapped on the map
 
 // ---------------------------------------------------------------------------------------------
 // Formatting
@@ -43,30 +43,14 @@ const srcNote = (c: Country, k: StatKey) => { const s = c.stats[k]; return s ? `
 // Theme
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 function globeTheme(): GlobeTheme {
-  return { background: css('--bg'), ocean: css('--ocean'), oceanEdge: css('--ocean-edge'), border: css('--border'), selectBorder: css('--select'), atmosphere: css('--atmosphere'), label: css('--label'), labelHalo: css('--label-halo') };
+  return { background: css('--bg'), ocean: css('--ocean'), oceanEdge: css('--ocean-edge'), border: css('--border'), selectBorder: css('--select'), atmosphere: css('--atmosphere'), label: css('--label'), labelHalo: css('--label-halo'), front: css('--front') };
 }
-const palette = () => css('--pal').split(',').map((s) => s.trim());
-
-/** Greedy graph colouring so neighbouring countries never share a colour. */
-function computePoliticalColors() {
-  const codes = Object.keys(sc.countries).sort((a, b) => sc.countries[b].neighbors.length - sc.countries[a].neighbors.length);
-  const n = palette().length;
-  polColor = new Map();
-  for (const c of codes) {
-    const used = new Set(sc.countries[c].neighbors.map((x) => polColor.get(x)));
-    let k = 0;
-    while (used.has(k) && k < n - 1) k++;
-    // Spread non-bordering countries across colours too, for variety.
-    if (!used.size) k = [...c].reduce((a, ch) => a + ch.charCodeAt(0), 0) % n;
-    polColor.set(c, k);
-  }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Map modes
-type MapMode = 'political' | 'gdppc' | 'growth' | 'debt' | 'defense' | 'approval';
+type MapMode = 'political' | 'conflict' | 'gdppc' | 'growth' | 'debt' | 'defense' | 'approval';
 const MODES: { id: MapMode; label: string; legend?: [string, string, string] }[] = [
-  { id: 'political', label: 'Political' },
+  { id: 'political', label: 'Satellite' },
+  { id: 'conflict', label: 'Conflicts' },
   { id: 'gdppc', label: 'GDP per person', legend: ['GDP per person (log scale)', '$500', '$100k+'] },
   { id: 'growth', label: 'Growth', legend: ['Real GDP growth, annual rate', '−4%', '+8%'] },
   { id: 'debt', label: 'Debt', legend: ['Government debt, % of GDP', '0%', '150%+'] },
@@ -95,15 +79,22 @@ function valueFor(code: string, mode: MapMode): number | null {
     default: return null;
   }
 }
-function colorFor(code: string): string {
-  const c = sc.countries[code];
-  if (mapMode === 'political') {
-    if (st && code === st.player) return css('--accent');
-    if (c.status === 'disputed' || c.status === 'antarctica') return css('--nodata');
-    return palette()[polColor.get(code) ?? 0];
-  }
+const TIER_ORDER: Conflict['tier'][] = ['major', 'minor', 'conflict', 'skirmish'];
+const TIER_LABEL: Record<Conflict['tier'], string> = { major: 'Major war', minor: 'Minor war', conflict: 'Armed conflict', skirmish: 'Skirmishes' };
+const tierColor = (t: Conflict['tier']) => ({ major: '#d32f2f', minor: '#f2711c', conflict: '#f5b100', skirmish: '#f7dd72' })[t];
+/** Worst conflict tier affecting each country (from the 1 Oct 2026 conflict list). */
+let worstTier = new Map<string, Conflict['tier']>();
+function conflictsOf(code: string) { return sc.conflicts.conflicts.filter((x) => x.locations.includes(code)); }
+const CONTROL_STYLE: Record<NonNullable<Unit['control']>['kind'], [string, string]> = {
+  occupied: ['--front', 'Occupied'],
+  'non-state': ['--front', 'Held by an armed group'],
+  breakaway: ['--front', 'Breakaway region'],
+  contested: ['--warn', 'Contested'],
+  administered: ['--admin', 'Administered, disputed'],
+};
+function dataColor(code: string): string | null {
   const v = valueFor(code, mapMode);
-  if (v === null) return css('--nodata');
+  if (v === null) return null;
   const lo = css('--ramp-lo'), hi = css('--ramp-hi');
   switch (mapMode) {
     case 'gdppc': return mix(lo, hi, (Math.log10(Math.max(500, v)) - Math.log10(500)) / (5 - Math.log10(500)));
@@ -112,9 +103,31 @@ function colorFor(code: string): string {
     case 'defense': return mix(lo, hi, v / 6);
     case 'approval': return v < 50 ? mix(css('--bad'), lo, (v - 20) / 30) : mix(lo, css('--good'), (v - 50) / 30);
   }
-  return css('--nodata');
+  return null;
 }
-function recolor() { globe.colorCountries(colorFor); }
+/** Colour and opacity of one map unit over the satellite imagery. */
+function unitStyle(i: number): [string, number] {
+  const u = sc.units[i];
+  if (u.control) {
+    const k = CONTROL_STYLE[u.control.kind];
+    const hl = focusArea === u.id;
+    return [css(k[0]), mapMode === 'political' || mapMode === 'conflict' ? (hl ? 0.85 : 0.6) : 0.35];
+  }
+  const code = u.country;
+  if (mapMode === 'political') {
+    if (st && code === st.player) return [css('--accent'), code === globe.selected ? 0.24 : 0.16];
+    if (code === globe.selected) return ['#ffffff', 0.22];
+    return ['#000000', 0];
+  }
+  if (mapMode === 'conflict') {
+    const t = worstTier.get(code);
+    if (t) return [tierColor(t), code === globe.selected ? 0.72 : 0.5];
+    return code === globe.selected ? ['#ffffff', 0.22] : ['#000000', 0];
+  }
+  const c = dataColor(code);
+  return c ? [c, code === globe.selected ? 0.9 : 0.72] : [css('--nodata'), 0.45];
+}
+function recolor() { globe.paint(unitStyle); }
 /** Tell the globe how much of the screen the panels cover. */
 function updateInsets() {
   if (!globe) return;
@@ -130,8 +143,13 @@ function renderModes() {
   $('modes').innerHTML = MODES.map((m) => `<button class="chip" data-mode="${m.id}" aria-pressed="${mapMode === m.id}">${m.label}</button>`).join('');
   const m = MODES.find((x) => x.id === mapMode)!;
   const lg = $('legend');
-  lg.className = 'glass' + (m.legend ? ' on' : '');
-  if (m.legend) {
+  lg.className = 'glass on';
+  const sw = (c: string, l: string, hatch = false) => `<div class="key"><i style="background:${hatch ? `repeating-linear-gradient(135deg, ${c} 0 3px, transparent 3px 6px)` : c}"></i>${l}</div>`;
+  if (mapMode === 'political') {
+    lg.innerHTML = `<b>Control on 1 Oct 2026</b>${sw(css('--front'), 'Occupied or held by armed groups', true)}${sw(css('--warn'), 'Contested', true)}${sw(css('--admin'), 'Administered, disputed', true)}`;
+  } else if (mapMode === 'conflict') {
+    lg.innerHTML = `<b>Fighting on 1 Oct 2026</b>${TIER_ORDER.map((t) => sw(tierColor(t), `${TIER_LABEL[t]} (${sc.conflicts.tiers[t]})`)).join('')}`;
+  } else if (m.legend) {
     const grad = mapMode === 'growth' ? `linear-gradient(90deg, ${css('--bad')}, ${css('--ramp-lo')} 33%, ${css('--good')})`
       : mapMode === 'debt' ? `linear-gradient(90deg, ${css('--ramp-lo')}, ${css('--bad')})`
       : mapMode === 'approval' ? `linear-gradient(90deg, ${css('--bad')}, ${css('--ramp-lo')}, ${css('--good')})`
@@ -225,15 +243,17 @@ function countryView(code: string): string {
   const leader = (office: string | null, l: Country['headOfState'], fallback: string) => l
     ? `<div class="leader"><span>${esc(office || fallback)}</span><b>${esc(l.name)}${l.since ? `<br><span>since ${fmtDate(l.since)}</span>` : ''}</b></div>` : '';
   const sameLeader = c.headOfState && c.headOfGovernment && c.headOfState.name === c.headOfGovernment.name;
-  let h = `<div class="head">${flagImg(c)}<div><h2>${esc(c.name)}</h2><p>${you}${status}${c.officialName && c.officialName !== c.name ? esc(c.officialName) : ''}</p></div></div>`;
+  const gov = c.government.slice(0, 2).join(', ');
+  const govLine = gov ? gov[0].toUpperCase() + gov.slice(1) : '';
+  let h = `<div class="head">${flagImg(c)}<div style="min-width:0"><h2>${esc(c.name)}</h2>
+    <p class="gov">${you}${status}${esc(govLine)}</p>${c.officialName && c.officialName !== c.name ? `<p>${esc(c.officialName)}</p>` : ''}</div></div>`;
+  h += territoryView(code) + conflictView(code);
   if (c.headOfState || c.headOfGovernment) {
     h += `<div><h3>Leadership on 1 Oct 2026</h3><div class="leaders">${leader(c.headOfStateOffice, c.headOfState, 'Head of state')}${sameLeader ? '' : leader(c.headOfGovernmentOffice, c.headOfGovernment, 'Head of government')}</div>
       <p class="src">${c.leaderSource === 'checked' ? `Checked against news reports${c.leaderSourceUrl?.startsWith('http') ? ` · <a href="${esc(c.leaderSourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}` : 'Source: Wikidata'}</p></div>`;
   }
-  const g = c.government.slice(0, 2).join(', ');
   h += `<div class="grid">
     ${kv('Capital', esc(c.capital || '—'))}
-    ${kv('Government', esc(g ? g[0].toUpperCase() + g.slice(1) : '—'))}
     ${kv('Population', n ? people(n.population * 1e6) : c.stats.population ? people(c.stats.population.v * 1e6) : '—', simNote('population'))}
     ${kv('GDP', n ? money(n.gdp) : c.stats.gdp ? money(c.stats.gdp.v) : '—', simNote('gdp'))}
     ${kv('GDP per person', n ? '$' + Math.round(gdpPerCapita(n)).toLocaleString('en-US') : c.stats.gdpPerCapita ? '$' + Math.round(c.stats.gdpPerCapita.v).toLocaleString('en-US') : '—', simNote('gdpPerCapita'))}
@@ -258,6 +278,40 @@ function countryView(code: string): string {
   if (n && n.history.length > 1) h += `<div><h3>GDP since Oct 2026</h3>${spark(n.history.map((x) => x.gdp))}</div>`;
   if (!c.playable) h += `<p class="note">This territory is not playable yet: ${c.status === 'disputed' ? 'it is disputed and has no single government in the game' : 'the IMF publishes no economic data for it'}.</p>`;
   return h;
+}
+
+const actorName = (k: string | null) => (!k ? 'Unclear' : sc.countries[k]?.name || sc.situation.actors[k]?.name || k);
+const km2 = (v: number) => Math.round(v).toLocaleString('en-US') + ' km²';
+/** Areas inside this country held by others, and areas it holds elsewhere. */
+function territoryView(code: string): string {
+  const c = sc.countries[code];
+  const inside = sc.units.filter((u) => u.control && u.control.claimant === code);
+  const abroad = sc.units.filter((u) => u.control && u.control.controller === code && u.control.claimant !== code);
+  if (!inside.length && !abroad.length) return '';
+  inside.sort((a, b) => (b.id === focusArea ? 1 : 0) - (a.id === focusArea ? 1 : 0) || b.areaKm2 - a.areaKm2);
+  const row = (u: Unit, withClaimant: boolean) => {
+    const k = u.control!;
+    const share = withClaimant ? '' : c.areaKm2 ? ` · ${((u.areaKm2 / c.areaKm2) * 100).toFixed(u.areaKm2 / c.areaKm2 < 0.01 ? 1 : 0)}% of ${esc(c.name)}` : '';
+    const who = k.kind === 'contested' ? 'Contested' : `${CONTROL_STYLE[k.kind][1]} · ${esc(actorName(k.controller))}`;
+    return `<div class="area${u.id === focusArea ? ' on' : ''}"><div class="row"><i class="sw" style="background:var(${CONTROL_STYLE[k.kind][0]})"></i><b>${esc(u.name)}</b></div>
+      <div class="note">${who}${withClaimant ? ` · claimed by ${esc(actorName(k.claimant))}` : ''} · ${km2(u.areaKm2)}${share}</div>
+      <p class="note">${esc(k.note)}</p>
+      <p class="src">${k.sourceUrl ? `<a href="${esc(k.sourceUrl)}" target="_blank" rel="noopener">${esc(k.source)}</a>` : esc(k.source)}</p></div>`;
+  };
+  const occ = inside.filter((u) => u.control!.kind !== 'contested').reduce((a, u) => a + u.areaKm2, 0);
+  let h = `<div><h3>Territory on 1 Oct 2026</h3>`;
+  if (inside.length) h += `<p class="note">${occ ? `${km2(occ)} (${((occ / (c.areaKm2 || 1)) * 100).toFixed(0)}%) of ${esc(c.name)} is outside the recognised government's control.` : ''}</p>${inside.map((u) => row(u, false)).join('')}`;
+  if (abroad.length) h += `<p class="note">${esc(c.name)} holds areas claimed by other countries:</p>${abroad.map((u) => row(u, true)).join('')}`;
+  return h + '</div>';
+}
+const fmtDeaths = (f: Conflict['fatalities']['y2026']) => (f ? f.n.toLocaleString('en-US') + (f.atLeast ? '+' : '') : 'no figure');
+function conflictView(code: string): string {
+  const list = conflictsOf(code).sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
+  if (!list.length) return '';
+  return `<div><h3>Fighting on its territory</h3><div class="wars">${list.map((x) => `<div class="war"><span class="tier" style="--c:${tierColor(x.tier)}">${TIER_LABEL[x.tier]}</span>
+    <b>${x.wiki ? `<a href="${esc(x.wiki)}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}</b>
+    <span class="note">${x.started ? `Since ${x.started} · ` : ''}${fmtDeaths(x.fatalities.y2026)} deaths in 2026 so far</span></div>`).join('')}</div>
+    <p class="src">${esc(sc.conflicts.source)}</p></div>`;
 }
 
 function spark(vals: number[]) {
@@ -337,9 +391,20 @@ function worldView(): string {
   let h = `<div class="row"><select id="rankby" aria-label="Rank countries by">${Object.entries(RANKS).map(([k, x]) => `<option value="${k}" ${k === rankMetric ? 'selected' : ''}>${x.label}</option>`).join('')}</select>
     <span class="note">World growth ${pct(worldGrowth(st!.nations))}</span></div>
     <div class="rank">${list.slice(0, 25).map((x, i) => rankRow(i + 1, x.code, r.fmt(x.v))).join('')}${mine >= 25 ? rankRow(mine + 1, st!.player, r.fmt(list[mine].v)) : ''}</div>
+    ${situationView()}
     <div class="news"><h3>News</h3>${st!.news.slice(0, 30).map((x) => `<p class="${x.tone || ''}"><time>${fmtDate(x.date)}</time>${esc(x.text)}</p>`).join('')}</div>
-    <div><h3>Data sources</h3>${Object.values(sc.sources).map((s) => `<p class="note">${esc(s)}</p>`).join('')}</div>`;
+    <div><h3>Data sources</h3>${Object.values(sc.sources).map((s) => `<p class="note">${esc(s)}</p>`).join('')}<p class="note">${esc(sc.conflicts.source)}</p><p class="note">Control areas: DeepStateMap.Live (Ukraine), Natural Earth (breakaway areas), news reports (Sudan) — see each area for its source.</p><p class="note">${esc(globe.attribution)}</p></div>`;
   return h;
+}
+
+function situationView(): string {
+  const link = (u: string, i: number) => `<a href="${esc(u)}" target="_blank" rel="noopener">${i + 1}</a>`;
+  const majors = sc.conflicts.conflicts.filter((x) => x.tier === 'major' || x.tier === 'minor');
+  return `<div><h3>The world on 1 October 2026</h3><div class="brief">${sc.situation.briefing.map((b) => `<div><b>${esc(b.title)}</b><p class="note">${esc(b.text)}</p><p class="src">Sources: ${b.sources.map(link).join(' ')}</p></div>`).join('')}</div></div>
+    <div><h3>Wars on 1 October 2026</h3><div class="wars">${majors.map((x) => `<button class="war" data-focus="${x.locations[0]}"><span class="tier" style="--c:${tierColor(x.tier)}">${TIER_LABEL[x.tier]}</span><b>${esc(x.name)}</b>
+      <span class="note">${x.locations.slice(0, 6).map((l) => esc(sc.countries[l]?.name || l)).join(', ')}${x.locations.length > 6 ? ` and ${x.locations.length - 6} more` : ''} · ${fmtDeaths(x.fatalities.y2026)} deaths in 2026</span></button>`).join('')}</div>
+      <p class="src"><a href="${esc(sc.conflicts.sourceUrl)}" target="_blank" rel="noopener">${esc(sc.conflicts.source)}</a>. ${sc.conflicts.conflicts.length - majors.length} smaller conflicts are listed on each country.</p></div>
+    <div><h3>Not drawn on the map</h3>${sc.situation.notMapped.map((x) => `<p class="note"><b>${esc(x.area)}.</b> ${esc(x.note)}</p>`).join('')}</div>`;
 }
 
 function bindSliders() {
@@ -427,7 +492,7 @@ document.addEventListener('click', (e) => {
     if (tab === 'country' && !focus && st) focus = st.player;
     renderSheet();
   } else if (el.dataset.focus) {
-    focus = el.dataset.focus; tab = 'country'; sheetMin = false; globe.select(focus); globe.flyTo(focus); recolor(); renderSheet();
+    focus = el.dataset.focus; focusArea = null; tab = 'country'; sheetMin = false; globe.select(focus); globe.flyTo(focus); recolor(); renderSheet();
   } else if (el.dataset.act === 'lead' && pickCode) {
     startGame(newGame(sc, pickCode));
   } else if (el.dataset.act === 'resume') {
@@ -439,7 +504,8 @@ document.addEventListener('click', (e) => {
   }
 });
 
-function onPick(code: string | null) {
+function onPick(code: string | null, ui: number | null) {
+  focusArea = ui !== null && sc.units[ui].control ? sc.units[ui].id : null;
   if (!st) {
     if (code && sc.countries[code]?.playable) {
       pickCode = code; globe.select(code); recolor(); renderStart(($('search') as HTMLInputElement).value);
@@ -462,7 +528,10 @@ async function boot() {
     $('loading').innerHTML = `<div class="brand">GeoPolitical</div><p>The world data did not load. Check your connection and reload the page.</p><p class="note">${esc((err as Error).message)}</p>`;
     return;
   }
-  computePoliticalColors();
+  for (const c of sc.conflicts.conflicts) for (const l of c.locations) {
+    const cur = worstTier.get(l);
+    if (!cur || TIER_ORDER.indexOf(c.tier) < TIER_ORDER.indexOf(cur)) worstTier.set(l, c.tier);
+  }
   globe = new Globe($<HTMLCanvasElement>('globe'), $<HTMLCanvasElement>('labels'), sc, globeTheme(), { onPick });
   recolor();
   renderModes();

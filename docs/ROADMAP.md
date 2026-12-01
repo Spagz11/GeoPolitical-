@@ -4,10 +4,11 @@ The goal is a detailed, in-depth simulation of the real world. Version 0.1 is th
 globe, the data pipeline and a monthly national model. Each milestone below adds a system, always
 seeded from real, sourced data, with modelled values labelled as such.
 
-## 0.2 — Who controls what
-- Areas of military control on 1 Oct 2026 (Russian-occupied Ukraine, Sudan's RSF areas, Myanmar, the Sahel, Gaza/West Bank, Kashmir lines), drawn over recognised borders.
-- Active conflicts as of the start date, with sides and intensity.
-- Disputed territories (Western Sahara, Kashmir) assigned to their administering powers.
+## 0.2 — Who controls what (done)
+- Satellite imagery globe.
+- Control on 1 Oct 2026: Ukraine (DeepStateMap), breakaway and administered areas, Sudan by state.
+- 48 active conflicts with tiers and death tolls; starting-situation briefing.
+- Still to add: Gaza's yellow line, Israel's zone in southern Syria, Myanmar and the Sahel (needs sub-national control data); conflict belligerents (not just locations); effects of war on the simulation (front lines moving, occupation, refugees, blockades such as Hormuz on trade and oil prices).
 
 ## 0.3 — Real budgets and economies
 - Per-country spending breakdowns from IMF/OECD COFOG instead of the generic split.

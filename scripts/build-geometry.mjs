@@ -11,7 +11,8 @@
 // Source: Natural Earth (public domain), https://www.naturalearthdata.com
 import fs from 'node:fs';
 import path from 'node:path';
-import earcut from 'earcut';
+import earcut, { flatten } from 'earcut';
+import pc from 'polygon-clipping';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const CACHE = path.join(ROOT, '.cache');
@@ -29,6 +30,32 @@ if (!fs.existsSync(srcFile)) {
   fs.writeFileSync(srcFile, Buffer.from(await r.arrayBuffer()));
 }
 const features = JSON.parse(fs.readFileSync(srcFile, 'utf8')).features;
+
+// ---- Recognised borders ------------------------------------------------------------------------
+// Natural Earth's default layer draws some areas with the country that holds them. The game's
+// base map uses internationally recognised borders instead, and shows who holds an area with
+// the control overlays. These areas are moved back to the country most states recognise.
+const RECOGNISED = [
+  { area: 'Crimea', from: 'RUS', to: 'UKR' },
+  { area: 'Golan Heights', from: 'ISR', to: 'SYR' },
+];
+{
+  const disputedFile = path.join(CACHE, 'ne50_disputed.geojson');
+  if (!fs.existsSync(disputedFile)) {
+    const r = await fetch('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_breakaway_disputed_areas.geojson');
+    fs.writeFileSync(disputedFile, Buffer.from(await r.arrayBuffer()));
+  }
+  const disputed = JSON.parse(fs.readFileSync(disputedFile, 'utf8')).features;
+  const asMulti = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates);
+  for (const t of RECOGNISED) {
+    const area = disputed.find((f) => f.properties.BRK_NAME === t.area);
+    const from = features.find((f) => f.properties.ADM0_A3 === t.from);
+    const to = features.find((f) => f.properties.ADM0_A3 === t.to);
+    if (!area || !from || !to) throw new Error('Recognised-border fix failed for ' + t.area);
+    from.geometry = { type: 'MultiPolygon', coordinates: pc.difference(asMulti(from.geometry), asMulti(area.geometry)) };
+    to.geometry = { type: 'MultiPolygon', coordinates: pc.union(asMulti(to.geometry), asMulti(area.geometry)) };
+  }
+}
 
 // ---- Which country each map unit belongs to -------------------------------------------
 // Natural Earth groups units by sovereign (SOV_A3). We key countries by ISO 3166 alpha-3
@@ -90,13 +117,14 @@ function ringArea(r) { // signed, in degree² (planar; used only for ordering an
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]);
   return s / 2;
 }
-function sphericalArea(r) { // approximate km² using cos(lat) scaling
+function sphericalArea(r) { // km², spherical-excess approximation (as in Turf.js ringArea)
+  const R = 6371.0088, rad = Math.PI / 180, n = r.length;
   let s = 0;
-  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    const lat = ((r[i][1] + r[j][1]) / 2) * Math.PI / 180;
-    s += (r[j][0] - r[i][0]) * Math.cos(lat) * (r[j][1] + r[i][1]);
+  for (let i = 0; i < n; i++) {
+    const a = r[i], b = r[(i + 1) % n], c = r[(i + 2) % n];
+    s += (c[0] - a[0]) * rad * Math.sin(b[1] * rad);
   }
-  return Math.abs(s / 2) * 111.32 * 111.32;
+  return Math.abs((s * R * R) / 2);
 }
 function polylabel(ring) { // cheap interior label point: centroid nudged to nearest interior grid sample
   let cx = 0, cy = 0, a = 0;
@@ -188,10 +216,63 @@ features.forEach((f) => {
   });
 });
 
+const countryUnits = units.length;
+
+// ---- Control overlays (occupied, contested, breakaway areas) — see fetch-control.mjs -------
+// These can contain holes, so each grid cell is cut with a proper polygon intersection.
+const controlFile = path.join(CACHE, 'control.geojson');
+if (fs.existsSync(controlFile)) {
+  for (const f of JSON.parse(fs.readFileSync(controlFile, 'utf8')).features) {
+    const p = f.properties;
+    const ui = units.length;
+    let area = 0, bestRing = null, bestA = 0;
+    let bx0 = 180, by0 = 90, bx1 = -180, by1 = -90;
+    for (const poly of f.geometry.coordinates) {
+      poly.forEach((ring, ri) => {
+        const r = ring.slice(0, -1);
+        ringTable.push([ringCoords.length / 2, r.length, ui, ri > 0 ? 1 : 0]);
+        for (const c of r) { ringCoords.push(c[0], c[1]); bx0 = Math.min(bx0, c[0]); bx1 = Math.max(bx1, c[0]); by0 = Math.min(by0, c[1]); by1 = Math.max(by1, c[1]); }
+      });
+      const outer = poly[0].slice(0, -1);
+      const a = sphericalArea(outer) - poly.slice(1).reduce((s, h) => s + sphericalArea(h.slice(0, -1)), 0);
+      area += a;
+      if (a > bestA) { bestA = a; bestRing = outer; }
+      const xs = outer.map((c) => c[0]), ys = outer.map((c) => c[1]);
+      const cx0 = Math.floor(Math.min(...xs) / CELL), cx1 = Math.ceil(Math.max(...xs) / CELL);
+      const cy0 = Math.floor(Math.min(...ys) / CELL), cy1 = Math.ceil(Math.max(...ys) / CELL);
+      for (let gx = cx0; gx < cx1; gx++) for (let gy = cy0; gy < cy1; gy++) {
+        const x0 = gx * CELL, y0 = gy * CELL, x1 = x0 + CELL, y1 = y0 + CELL;
+        const cut = pc.intersection(poly, [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]);
+        for (const piece of cut) {
+          const data = flatten(piece.map((ring) => ring.slice(0, -1)));
+          const tris = earcut(data.vertices, data.holes, 2);
+          const base = meshPos.length / 2;
+          for (let i = 0; i < data.vertices.length; i++) meshPos.push(Math.round(data.vertices[i] * 1e4) / 1e4);
+          for (let i = 0; i < data.vertices.length / 2; i++) meshUnit.push(ui);
+          for (const t of tris) meshIdx.push(base + t);
+        }
+      }
+    }
+    units.push({
+      id: p.id,
+      name: p.name,
+      longName: p.name,
+      country: p.claimant,
+      status: 'control',
+      control: { kind: p.kind, controller: p.controller, claimant: p.claimant, note: p.note, source: p.source, sourceUrl: p.sourceUrl, sources: p.sources || null },
+      areaKm2: Math.round(area),
+      bbox: [bx0, by0, bx1, by1].map((v) => Math.round(v * 100) / 100),
+      label: polylabel(bestRing).map((v) => Math.round(v * 100) / 100),
+    });
+  }
+}
+
 // Land neighbours: two units are neighbours when their rings share a vertex (Natural Earth
-// borders are topologically consistent, so shared borders use identical points).
+// borders are topologically consistent, so shared borders use identical points). Control
+// overlays are left out: they sit on top of countries rather than beside them.
 const vertexUnits = new Map();
 for (const [start, count, ui] of ringTable) {
+  if (ui >= countryUnits) continue;
   for (let k = start; k < start + count; k++) {
     const key = ringCoords[2 * k].toFixed(4) + ',' + ringCoords[2 * k + 1].toFixed(4);
     let set = vertexUnits.get(key);
@@ -207,9 +288,11 @@ for (const set of vertexUnits.values()) {
 // Require at least two shared points so a single touching corner does not count.
 units.forEach((u, i) => { u.neighbors = [...nb[i]].filter(([, n]) => n >= 2).map(([j]) => units[j].id); });
 
-// Smaller units are drawn slightly above larger ones so enclaves and islands stay visible.
-const order = units.map((u, i) => i).sort((a, b) => units[b].areaKm2 - units[a].areaKm2);
+// Smaller units are drawn slightly above larger ones so enclaves and islands stay visible;
+// control overlays are always drawn above every country.
+const order = units.map((u, i) => i).filter((i) => i < countryUnits).sort((a, b) => units[b].areaKm2 - units[a].areaKm2);
 order.forEach((ui, rank) => { units[ui].layer = rank; });
+for (let i = countryUnits; i < units.length; i++) { units[i].layer = 1000 + i; units[i].neighbors = []; }
 
 // ---- Binary layout -----------------------------------------------------------------------
 // Header (Uint32 x 8): magic 'GEO1', ringCoordPairs, rings, meshVerts, meshIndices, units, 0, 0

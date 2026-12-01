@@ -11,7 +11,9 @@
     "data:stats": "node scripts/fetch-stats.mjs",
     "data:leaders": "node scripts/fetch-leaders.mjs",
     "data:merge": "node scripts/merge-countries.mjs",
-    "data": "npm run data:geo && npm run data:stats && npm run data:leaders && npm run data:merge"
+    "data": "npm run data:control && npm run data:geo && npm run data:stats && npm run data:leaders && npm run data:merge && npm run data:conflicts",
+    "data:control": "node scripts/fetch-control.mjs",
+    "data:conflicts": "node scripts/fetch-conflicts.mjs"
   },
   "dependencies": {
     "three": "^0.170.0"
@@ -19,6 +21,7 @@
   "devDependencies": {
     "@types/three": "^0.170.0",
     "earcut": "^3.0.1",
+    "polygon-clipping": "^0.15.7",
     "typescript": "^5.7.2",
     "vite": "^6.0.7",
     "xlsx": "^0.18.5"

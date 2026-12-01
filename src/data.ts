@@ -45,6 +45,34 @@ export interface Unit {
   label: [number, number];
   layer: number;
   neighbors: string[];
+  /** Present on overlay units: an area held by someone other than the recognised government. */
+  control?: {
+    kind: 'occupied' | 'contested' | 'breakaway' | 'administered' | 'non-state';
+    controller: string | null; // ISO code of a state, or a non-state actor key (e.g. 'RSF')
+    claimant: string;
+    note: string;
+    source: string;
+    sourceUrl: string;
+    sources: string[] | null;
+  };
+}
+
+export interface Conflict {
+  id: number;
+  tier: 'major' | 'minor' | 'conflict' | 'skirmish';
+  name: string;
+  started: number | null;
+  subconflicts: string[];
+  locations: string[];
+  fatalities: { cumulative: { n: number; atLeast: boolean } | null; y2025: { n: number; atLeast: boolean } | null; y2026: { n: number; atLeast: boolean } | null };
+  wiki: string | null;
+}
+
+export interface Briefing { title: string; text: string; sources: string[] }
+export interface Situation {
+  briefing: Briefing[];
+  notMapped: { area: string; note: string; sources: string[] }[];
+  actors: Record<string, { name: string; short: string; color: string }>;
 }
 
 export interface GlobeGeometry {
@@ -62,17 +90,21 @@ export interface Scenario {
   countries: Record<string, Country>;
   units: Unit[];
   geo: GlobeGeometry;
+  conflicts: { source: string; sourceUrl: string; tiers: Record<string, string>; conflicts: Conflict[] };
+  situation: Situation;
 }
 
 const base = import.meta.env.BASE_URL;
 
 export async function loadScenario(onProgress?: (p: number) => void): Promise<Scenario> {
   let done = 0;
-  const tick = () => onProgress?.(++done / 3);
-  const [countriesJson, units, bin] = await Promise.all([
+  const tick = () => onProgress?.(++done / 5);
+  const [countriesJson, units, bin, conflicts, situation] = await Promise.all([
     fetch(base + 'data/countries.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/units.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/globe.bin').then((r) => r.arrayBuffer()).finally(tick),
+    fetch(base + 'data/conflicts.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/situation.json').then((r) => r.json()).finally(tick),
   ]);
   return {
     start: countriesJson.scenario.start,
@@ -81,6 +113,8 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     countries: countriesJson.countries,
     units,
     geo: parseGlobe(bin),
+    conflicts,
+    situation,
   };
 }
 

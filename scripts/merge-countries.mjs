@@ -12,6 +12,7 @@ const overrides = JSON.parse(fs.readFileSync(path.join(ROOT, 'data-overrides/lea
 
 const byCountry = new Map();
 for (const u of units) {
+  if (u.status === 'control') continue;
   if (!byCountry.has(u.country)) byCountry.set(u.country, []);
   byCountry.get(u.country).push(u);
 }
