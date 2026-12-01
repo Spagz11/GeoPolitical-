@@ -9,6 +9,7 @@ The owner is building this to become a detailed, in-depth game; early playtests 
 - Start fresh: do not reuse code or data from the owner's separate `chronoglobe-` project.
 - Clean, minimal look (light and dark themes), phone first (owner plays on iPhone 16 Pro Max).
 - The end goal is depth; see docs/ROADMAP.md.
+- Standing approval: when work is finished, merge it into `main` (which deploys to GitHub Pages) and give the owner the live link: https://spagz11.github.io/GeoPolitical-/
 
 ## Layout
 - `index.html`, `src/` — the app (Vite + TypeScript + three.js, no framework).
