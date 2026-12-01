@@ -10,6 +10,8 @@ const { sources, stats } = JSON.parse(fs.readFileSync(path.join(CACHE, 'stats.js
 const leaders = JSON.parse(fs.readFileSync(path.join(CACHE, 'leaders.json'), 'utf8'));
 const overrides = JSON.parse(fs.readFileSync(path.join(ROOT, 'data-overrides/leaders-2026-10.json'), 'utf8'));
 
+// Continent and UN subregion from Natural Earth (used for eligibility to regional organisations).
+const neProps = new Map(JSON.parse(fs.readFileSync(path.join(CACHE, 'ne50.geojson'), 'utf8')).features.map((f) => [f.properties.ADM0_A3, f.properties]));
 const byCountry = new Map();
 for (const u of units) {
   if (u.status === 'control') continue;
@@ -34,6 +36,8 @@ for (const [code, list] of byCountry) {
     units: list.map((u) => u.id),
     neighbors: [...new Set(list.flatMap((u) => u.neighbors).map((id) => units.find((x) => x.id === id).country))].filter((c) => c !== code),
     areaKm2: s.areaKm2?.v ? Math.round(s.areaKm2.v) : list.reduce((a, u) => a + u.areaKm2, 0),
+    continent: neProps.get(main.id)?.CONTINENT || null,
+    subregion: neProps.get(main.id)?.SUBREGION || null,
     capital: L?.capital || null,
     capitalLonLat: L?.capitalLonLat || null,
     currency: L?.currency || null,

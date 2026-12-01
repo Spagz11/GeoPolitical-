@@ -19,6 +19,7 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 - Pick any of 193 countries and run time forward (pause, 1, 6 or 20 days per second).
 - Economy: set the top income tax, corporate tax, VAT and your average tariff (all starting at the real rates) and six spending areas (health, education and defence start from data). Revenue follows each country's real tax structure. Central banks set their own rates from the real starting rate (one ECB rate for the 21 euro countries); credit ratings start from S&P/Fitch/Moody's and are reviewed every six months; borrowing costs follow both.
 - Trade: real 2025 goods trade with every partner (UN Comtrade), sanctions in force on 1 Oct 2026, and buttons to impose or lift sanctions; tariff changes shrink imports and hit partners' exports.
+- Diplomacy: 24 alliances and blocs with their membership on 1 Oct 2026 (NATO, EU, BRICS, SCO, CSTO, AU, ASEAN, GCC, G7, G20, OPEC and more, including suspensions), bilateral defence treaties, and a relations score between every pair of countries built from 2025 UN voting, shared membership, sanctions, hostilities and trade. Actions: state visits, aid, trade deals, condemnations, sanctions, cutting or restoring relations, joining or leaving organisations. AI governments retaliate against tariffs and sanctions, allies take sides, and friendly partners propose trade deals.
 - Energy and oil: oil and gas production and use per country; Brent starts at its real $102.59 with the Strait of Hormuz closed, and oil exporters and importers gain or lose as the price moves.
 - Military: troop targets, readiness, equipment and a comparable power index.
 - World rankings and a news feed. Games save automatically in the browser.
@@ -39,6 +40,9 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 | Health and education spending, tax structure, tariffs | World Bank WDI | Tax structure is central government; used as proportions. |
 | Bilateral goods trade | UN Comtrade (public API), 2025 where reported, else 2024/2023; non-reporters from partners' reports | |
 | Energy | Our World in Data energy dataset (Energy Institute Statistical Review, EIA) | Latest year per country. |
+| Alliance and bloc membership | Wikidata "member of" (P463) valid on 1 Oct 2026, corrected against news (`data-overrides/diplomacy-2026-10.json`) | e.g. Armenia's frozen CSTO role, AU suspensions, Moldova leaving the CIS in 2027. |
+| UN General Assembly voting | Bailey, Strezhnev & Voeten ideal points, Harvard Dataverse doi:10.7910/DVN/LEJUQZ (July 2026 release, 2025 session) | |
+| Treaties, hostilities, missing diplomatic relations, Russia's "unfriendly countries" list | Checked by hand with sources in `data-overrides/diplomacy-2026-10.json` | |
 | Oil price, US tariffs, sanctions | News and official sources, see `data-overrides/trade-2026-10.json` | Brent $102.59 (29 Sep 2026); US effective tariff 11% (Yale Budget Lab); sanctions on Russia, Belarus, Iran, North Korea, Cuba, Venezuela (partly eased). |
 | GDP, growth, inflation, unemployment, debt, deficits, population | IMF World Economic Outlook, October 2026 (DataMapper API) | 2026 values; 2027 projections guide the trend. |
 | Government revenue and spending | IMF Fiscal Monitor; interest from IMF Public Finances in Modern History | |
@@ -91,6 +95,10 @@ NODE_USE_ENV_PROXY=1 npm run data:economy
 
 ```bash
 NODE_USE_ENV_PROXY=1 npm run data:trade
+```
+
+```bash
+NODE_USE_ENV_PROXY=1 npm run data:diplomacy
 ```
 
 Run `NODE_USE_ENV_PROXY=1 npm run data:control` before `data:geo`: the control areas are built into the globe geometry. `data:trade` makes a few hundred requests to UN Comtrade and takes about 15 minutes the first time (results are cached in `.cache/comtrade/`).

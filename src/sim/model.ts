@@ -5,6 +5,7 @@
 // S&P/Moody's/Fitch, central banks, Energy Institute). How the world then reacts is the game's
 // model: every such assumption is marked `MODEL` in comments and labelled "game model" in the UI.
 import type { Country, Scenario } from '../data';
+import type { DiploState } from './diplomacy';
 
 // ---- Budget ----------------------------------------------------------------------------------
 export const BUDGET_KEYS = ['defense', 'welfare', 'health', 'education', 'infrastructure', 'administration'] as const;
@@ -88,7 +89,7 @@ export interface Nation {
 export interface SanctionState { by: string; target: string; level: 'comprehensive' | 'broad' | 'partial'; since: string; player?: boolean }
 
 export interface GameState {
-  version: 2;
+  version: 3;
   date: string; // ISO yyyy-mm-dd
   player: string;
   nations: Record<string, Nation>;
@@ -101,6 +102,9 @@ export interface GameState {
   lifted: string[];
   /** Current multiplier on each bilateral flow, keyed 'A>B' (exports from A to B). Missing = 1. */
   trade: Record<string, number>;
+  /** Lasting changes to a flow from diplomacy (trade deals, blocs, retaliation), keyed 'A>B'. */
+  flowMods: Record<string, number>;
+  diplo: DiploState;
 }
 
 const num = (c: Country, k: keyof Country['stats']) => c.stats[k]?.v;
@@ -251,7 +255,7 @@ export function newGame(sc: Scenario, player: string): GameState {
   }
   const ecb = sc.economy.euroArea.find((x) => sc.economy.policyRate[x]);
   return {
-    version: 2,
+    version: 3,
     date: sc.start,
     player,
     nations,
@@ -261,6 +265,8 @@ export function newGame(sc: Scenario, player: string): GameState {
     sanctions,
     lifted: [],
     trade: {},
+    flowMods: {},
+    diplo: undefined as unknown as DiploState, // set by initDiplomacy() in main
     news: [{ date: sc.start, text: `${leader ? leader + ' leads ' : 'You lead '}${p.name}. The IMF expects the world economy to grow ${worldGrowth(nations).toFixed(1)}% this year. Brent crude is $${pol.oil.brent.toFixed(2)} a barrel with the Strait of Hormuz closed.` }],
   };
 }
@@ -322,7 +328,7 @@ export function tradeTotals(sc: Scenario, st: GameState, a: string) {
 export function sanctioned(st: GameState, by: string, target: string) { return st.sanctions.find((s) => s.by === by && s.target === target); }
 /** MODEL: long-run multiplier on A's exports to B given B's tariff changes and sanctions either way. */
 function flowTarget(st: GameState, a: string, b: string) {
-  let f = 1;
+  let f = st.flowMods[flowKey(a, b)] ?? 1;
   const nb = st.nations[b];
   if (nb) f *= Math.max(0.2, 1 - 0.02 * (nb.taxes.tariff - nb.base.taxes.tariff));
   for (const s of st.sanctions) {

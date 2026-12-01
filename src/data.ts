@@ -19,6 +19,8 @@ export interface Country {
   units: string[];
   neighbors: string[];
   areaKm2: number;
+  continent: string | null;
+  subregion: string | null;
   capital: string | null;
   capitalLonLat: [number, number] | null;
   currency: string | null;
@@ -95,6 +97,18 @@ export interface Trade {
   flows: Record<string, Record<string, [number, number]>>;
 }
 
+export interface Organisation { id: string; name: string; qid: string; kind: 'defence' | 'union' | 'security' | 'bloc' | 'economic'; note: string; members: string[]; sources?: string[] }
+export interface Diplomacy {
+  sources: Record<'organisations' | 'voting' | 'relations', string>;
+  organisations: Organisation[];
+  idealPoints: Record<string, { v: number; y: number }>;
+  noRelations: { a: string; b: string; note: string }[];
+  treaties: { a: string; b: string; name: string; weight: number; source: string }[];
+  designations: { by: string; penalty: number; name: string; note: string; source: string; list: string[] }[];
+  hostilities: { a: string; b: string; level: 'war' | 'hostile'; note: string; sources: string[] }[];
+  suspended: Record<string, Record<string, { note: string; sources: string[] }>>;
+}
+
 export interface Briefing { title: string; text: string; sources: string[] }
 export interface Situation {
   briefing: Briefing[];
@@ -121,14 +135,15 @@ export interface Scenario {
   situation: Situation;
   economy: Economy;
   trade: Trade;
+  diplomacy: Diplomacy;
 }
 
 const base = import.meta.env.BASE_URL;
 
 export async function loadScenario(onProgress?: (p: number) => void): Promise<Scenario> {
   let done = 0;
-  const tick = () => onProgress?.(++done / 7);
-  const [countriesJson, units, bin, conflicts, situation, economy, trade] = await Promise.all([
+  const tick = () => onProgress?.(++done / 8);
+  const [countriesJson, units, bin, conflicts, situation, economy, trade, diplomacy] = await Promise.all([
     fetch(base + 'data/countries.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/units.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/globe.bin').then((r) => r.arrayBuffer()).finally(tick),
@@ -136,6 +151,7 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     fetch(base + 'data/situation.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/economy.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/trade.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/diplomacy.json').then((r) => r.json()).finally(tick),
   ]);
   return {
     start: countriesJson.scenario.start,
@@ -148,6 +164,7 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     situation,
     economy,
     trade,
+    diplomacy,
   };
 }
 

@@ -17,11 +17,12 @@ seeded from real, sourced data, with modelled values labelled as such.
 - Energy balances and an oil price that starts at the real level with Hormuz closed.
 - Still to add: social protection and infrastructure spending from COFOG/ILO data (currently estimates); exchange rates and currency crises; per-partner tariffs and retaliation by AI governments; a default and IMF-programme path; gas and LNG prices; the IMF's own oil-price assumption.
 
-## 0.4 — Diplomacy
-- Real alliances and blocs: NATO, EU, CSTO, SCO, BRICS, AU, ASEAN, GCC, AUKUS, Quad.
-- Relations between every pair of countries, seeded from alliances, UN voting alignment and treaties.
-- Actions: treaties, trade deals, aid, sanctions, embassies, recognition, UN votes.
-- AI governments with goals drawn from each country's real priorities.
+## 0.4 — Diplomacy (done)
+- 24 alliances and blocs with real membership on 1 Oct 2026, bilateral defence treaties.
+- Relations between every pair of countries from UN voting (2025), membership, sanctions, hostilities, trade.
+- Actions: state visits, aid, trade deals, condemnation, sanctions, cutting/restoring relations, joining/leaving organisations.
+- AI reactions: tariff retaliation, counter-sanctions, allies taking sides, trade-deal proposals.
+- Still to add: AI governments pursuing their own goals with each other (alliances shifting without the player), recognition of states (Taiwan, Kosovo, Palestine), UN votes and Security Council vetoes, embassies and summits as events, per-partner tariffs set by the player.
 
 ## 0.5 — Armed forces in depth
 - Equipment by type (tanks, artillery, combat aircraft, ships, submarines, air defence, drones) from the IISS Military Balance and SIPRI arms transfers.

@@ -1,0 +1,711 @@
+{
+  "_about": "Diplomacy facts at 1 October 2026: organisations to track (Wikidata IDs, or fixed lists where Wikidata is ambiguous), corrections to membership from news reports, interstate hostilities, and recognition disputes. Each correction names its source.",
+  "organisations": [
+    {
+      "id": "NATO",
+      "name": "NATO",
+      "qid": "Q7184",
+      "kind": "defence",
+      "note": "Mutual defence alliance (Article 5)."
+    },
+    {
+      "id": "EU",
+      "name": "European Union",
+      "qid": "Q458",
+      "kind": "union",
+      "note": "Single market and customs union; common trade policy."
+    },
+    {
+      "id": "CSTO",
+      "name": "Collective Security Treaty Organization",
+      "qid": "Q318693",
+      "kind": "defence",
+      "note": "Russian-led mutual defence alliance."
+    },
+    {
+      "id": "SCO",
+      "name": "Shanghai Cooperation Organisation",
+      "qid": "Q485207",
+      "kind": "security",
+      "note": "Eurasian political and security organisation led by China and Russia."
+    },
+    {
+      "id": "BRICS",
+      "name": "BRICS",
+      "qid": "Q243630",
+      "kind": "bloc",
+      "note": "Group of major emerging economies."
+    },
+    {
+      "id": "G7",
+      "name": "G7",
+      "qid": "Q1547741",
+      "kind": "bloc",
+      "fixed": [
+        "CAN",
+        "FRA",
+        "DEU",
+        "ITA",
+        "JPN",
+        "GBR",
+        "USA"
+      ],
+      "note": "Group of Seven major advanced economies (the EU also takes part)."
+    },
+    {
+      "id": "G20",
+      "name": "G20",
+      "qid": "Q19771",
+      "kind": "bloc",
+      "note": "Group of Twenty major economies (the EU and the African Union are also members)."
+    },
+    {
+      "id": "AU",
+      "name": "African Union",
+      "qid": "Q7159",
+      "kind": "union",
+      "note": "Union of African states."
+    },
+    {
+      "id": "ASEAN",
+      "name": "ASEAN",
+      "qid": "Q7768",
+      "kind": "union",
+      "note": "Association of Southeast Asian Nations."
+    },
+    {
+      "id": "GCC",
+      "name": "Gulf Cooperation Council",
+      "qid": "Q217172",
+      "kind": "union",
+      "note": "Political and economic union of the Arab Gulf monarchies."
+    },
+    {
+      "id": "ArabLeague",
+      "name": "Arab League",
+      "qid": "Q7172",
+      "kind": "bloc",
+      "note": "League of Arab States."
+    },
+    {
+      "id": "OIC",
+      "name": "Organisation of Islamic Cooperation",
+      "qid": "Q47543",
+      "kind": "bloc",
+      "note": "57 states with Muslim majorities or large Muslim populations."
+    },
+    {
+      "id": "OPEC",
+      "name": "OPEC",
+      "qid": "Q7795",
+      "kind": "economic",
+      "note": "Organization of the Petroleum Exporting Countries."
+    },
+    {
+      "id": "CIS",
+      "name": "Commonwealth of Independent States",
+      "qid": "Q7779",
+      "kind": "bloc",
+      "note": "Association of former Soviet republics."
+    },
+    {
+      "id": "EAEU",
+      "name": "Eurasian Economic Union",
+      "qid": "Q4173083",
+      "kind": "economic",
+      "note": "Russian-led customs union.",
+      "fixed": [
+        "ARM",
+        "BLR",
+        "KAZ",
+        "KGZ",
+        "RUS"
+      ]
+    },
+    {
+      "id": "Mercosur",
+      "name": "Mercosur",
+      "qid": "Q4264",
+      "kind": "economic",
+      "note": "South American trade bloc."
+    },
+    {
+      "id": "OAS",
+      "name": "Organization of American States",
+      "qid": "Q123759",
+      "kind": "bloc",
+      "note": "Regional organisation of the Americas."
+    },
+    {
+      "id": "Commonwealth",
+      "name": "Commonwealth of Nations",
+      "qid": "Q7785",
+      "kind": "bloc",
+      "note": "Association of mostly former British territories."
+    },
+    {
+      "id": "CoE",
+      "name": "Council of Europe",
+      "qid": "Q8908",
+      "kind": "bloc",
+      "note": "European human-rights organisation (Russia expelled in 2022)."
+    },
+    {
+      "id": "FiveEyes",
+      "name": "Five Eyes",
+      "qid": "Q15978258",
+      "kind": "defence",
+      "fixed": [
+        "AUS",
+        "CAN",
+        "NZL",
+        "GBR",
+        "USA"
+      ],
+      "note": "Intelligence-sharing alliance."
+    },
+    {
+      "id": "AUKUS",
+      "name": "AUKUS",
+      "qid": "Q108556886",
+      "kind": "defence",
+      "fixed": [
+        "AUS",
+        "GBR",
+        "USA"
+      ],
+      "note": "Security partnership including nuclear-powered submarines for Australia."
+    },
+    {
+      "id": "Quad",
+      "name": "Quad",
+      "qid": "Q7268405",
+      "kind": "security",
+      "fixed": [
+        "AUS",
+        "IND",
+        "JPN",
+        "USA"
+      ],
+      "note": "Quadrilateral Security Dialogue."
+    },
+    {
+      "id": "ECOWAS",
+      "name": "ECOWAS",
+      "qid": "Q161549-x",
+      "kind": "union",
+      "fixed": [
+        "BEN",
+        "CPV",
+        "CIV",
+        "GMB",
+        "GHA",
+        "GIN",
+        "GNB",
+        "LBR",
+        "NGA",
+        "SEN",
+        "SLE",
+        "TGO"
+      ],
+      "note": "Economic Community of West African States; Mali, Burkina Faso and Niger left in January 2025.",
+      "sources": [
+        "https://www.aljazeera.com/news/2025/1/29/mali-burkina-faso-and-niger-officially-leave-ecowas"
+      ]
+    },
+    {
+      "id": "AES",
+      "name": "Alliance of Sahel States",
+      "qid": "Q-AES",
+      "kind": "defence",
+      "fixed": [
+        "BFA",
+        "MLI",
+        "NER"
+      ],
+      "note": "Confederation of the military governments of Mali, Burkina Faso and Niger (2024).",
+      "sources": [
+        "https://www.aljazeera.com/news/2024/7/6/niger-mali-burkina-faso-military-leaders-sign-new-sahel-pact"
+      ]
+    }
+  ],
+  "membershipFixes": [
+    {
+      "org": "NATO",
+      "add": [
+        "DNK"
+      ],
+      "why": "Founding member missing from the Wikidata query."
+    },
+    {
+      "org": "ASEAN",
+      "remove": [
+        "AUS"
+      ],
+      "why": "Australia is a dialogue partner, not a member. Timor-Leste joined in October 2025."
+    },
+    {
+      "org": "GCC",
+      "add": [
+        "ARE",
+        "KWT",
+        "QAT"
+      ],
+      "why": "Founding members missing from the Wikidata query."
+    },
+    {
+      "org": "SCO",
+      "add": [
+        "IRN",
+        "BLR"
+      ],
+      "why": "Iran joined in July 2023 and Belarus in July 2024.",
+      "source": "https://en.wikipedia.org/wiki/Shanghai_Cooperation_Organisation"
+    },
+    {
+      "org": "OPEC",
+      "remove": [
+        "AGO"
+      ],
+      "why": "Angola left OPEC on 1 January 2024.",
+      "source": "https://www.reuters.com/business/energy/angola-leave-opec-2023-12-21/"
+    },
+    {
+      "org": "Mercosur",
+      "remove": [
+        "MEX",
+        "VEN"
+      ],
+      "why": "Mexico is not a member; Venezuela has been suspended since 2016."
+    },
+    {
+      "org": "OAS",
+      "remove": [
+        "CUB",
+        "NIC",
+        "VEN"
+      ],
+      "why": "Cuba does not participate; Nicaragua's exit took effect in November 2023; Venezuela's in 2019."
+    }
+  ],
+  "hostilities": [
+    {
+      "a": "RUS",
+      "b": "UKR",
+      "level": "war",
+      "note": "Full-scale war since February 2022.",
+      "sources": [
+        "https://deepstatemap.live/"
+      ]
+    },
+    {
+      "a": "USA",
+      "b": "IRN",
+      "level": "war",
+      "note": "At war since US and Israeli strikes on 28 February 2026; a June ceasefire framework expired in August and the US blockade continues.",
+      "sources": [
+        "https://www.scrippsnews.com/us-news/iran-war/us-iran-60-day-ceasefire-agreement-expires-with-no-permanent-deal-in-sight"
+      ]
+    },
+    {
+      "a": "ISR",
+      "b": "IRN",
+      "level": "war",
+      "note": "At war since 28 February 2026.",
+      "sources": [
+        "https://www.globalsecurity.org/military/ops/iran-war-20260927.htm"
+      ]
+    },
+    {
+      "a": "IRN",
+      "b": "SAU",
+      "level": "hostile",
+      "note": "Iranian strikes on Gulf states during the 2026 war.",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?oldid=1377353638"
+      ]
+    },
+    {
+      "a": "IRN",
+      "b": "ARE",
+      "level": "hostile",
+      "note": "Iranian strikes on Gulf states during the 2026 war.",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?oldid=1377353638"
+      ]
+    },
+    {
+      "a": "IRN",
+      "b": "QAT",
+      "level": "hostile",
+      "note": "Iranian strikes on Gulf states during the 2026 war.",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?oldid=1377353638"
+      ]
+    },
+    {
+      "a": "IRN",
+      "b": "KWT",
+      "level": "hostile",
+      "note": "Iranian strikes on Gulf states during the 2026 war.",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?oldid=1377353638"
+      ]
+    },
+    {
+      "a": "IRN",
+      "b": "BHR",
+      "level": "hostile",
+      "note": "Iranian strikes on Gulf states during the 2026 war.",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?oldid=1377353638"
+      ]
+    },
+    {
+      "a": "ISR",
+      "b": "LBN",
+      "level": "hostile",
+      "note": "2026 Lebanon war between Israel and Hezbollah; no diplomatic relations.",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?oldid=1377353638"
+      ]
+    },
+    {
+      "a": "ISR",
+      "b": "PSE",
+      "level": "hostile",
+      "note": "Gaza war since October 2023; ceasefire since October 2025 with Israel holding about 60% of Gaza.",
+      "sources": [
+        "https://www.aa.com.tr/en/middle-east/netanyahu-says-israel-controls-60-of-gaza-exceeding-ceasefire-boundaries/3938532"
+      ]
+    },
+    {
+      "a": "PAK",
+      "b": "AFG",
+      "level": "hostile",
+      "note": "Cross-border fighting with the Taliban government since October 2025.",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?oldid=1377353638"
+      ]
+    },
+    {
+      "a": "IND",
+      "b": "PAK",
+      "level": "hostile",
+      "note": "Rivals; fought a four-day conflict in May 2025.",
+      "sources": [
+        "https://en.wikipedia.org/wiki/2025_India%E2%80%93Pakistan_conflict"
+      ]
+    },
+    {
+      "a": "THA",
+      "b": "KHM",
+      "level": "hostile",
+      "note": "Border fighting in July and December 2025.",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?oldid=1377353638"
+      ]
+    },
+    {
+      "a": "RWA",
+      "b": "COD",
+      "level": "hostile",
+      "note": "Rwanda backs the M23 rebels in eastern Congo despite the 2025 peace agreements.",
+      "sources": [
+        "https://en.wikipedia.org/w/index.php?oldid=1377353638"
+      ]
+    },
+    {
+      "a": "KOR",
+      "b": "PRK",
+      "level": "hostile",
+      "note": "Technically still at war since 1953.",
+      "sources": []
+    },
+    {
+      "a": "CHN",
+      "b": "TWN",
+      "level": "hostile",
+      "note": "China claims Taiwan and stages regular military drills around it.",
+      "sources": []
+    }
+  ],
+  "suspended": {
+    "CSTO": {
+      "ARM": {
+        "note": "Armenia froze its participation in 2024 and stopped paying dues; in August 2026 Prime Minister Pashinyan said it would not return, but it has not formally left.",
+        "sources": [
+          "https://meduza.io/en/news/2026/06/05/we-ll-decide-and-we-ll-leave-armenian-leader-says-of-russian-led-defense-bloc"
+        ]
+      }
+    },
+    "AU": {
+      "SDN": {
+        "note": "Suspended since the October 2021 coup; the Peace and Security Council declined to lift it in February 2026.",
+        "sources": [
+          "https://www.jurist.org/news/2026/02/african-union-condemns-ongoing-violence-and-maintains-sudan-membership-suspension/"
+        ]
+      },
+      "MLI": {
+        "note": "Suspended after the 2021 coup.",
+        "sources": [
+          "https://allafrica.com/stories/202602130005.html"
+        ]
+      },
+      "BFA": {
+        "note": "Suspended after the 2022 coups.",
+        "sources": [
+          "https://allafrica.com/stories/202602130005.html"
+        ]
+      },
+      "NER": {
+        "note": "Suspended after the July 2023 coup.",
+        "sources": [
+          "https://allafrica.com/stories/202602130005.html"
+        ]
+      },
+      "GIN": {
+        "note": "Suspended after the 2021 coup.",
+        "sources": [
+          "https://allafrica.com/stories/202602130005.html"
+        ]
+      },
+      "GNB": {
+        "note": "Suspended after the November 2025 military coup.",
+        "sources": [
+          "https://www.pbs.org/newshour/amp/world/african-union-suspends-guinea-bissau-after-military-coup"
+        ]
+      },
+      "MDG": {
+        "note": "Suspended after the military takeover of October 2025.",
+        "sources": [
+          "https://en.wikipedia.org/wiki/2025_Malagasy_coup_d%27%C3%A9tat"
+        ]
+      }
+    },
+    "CIS": {
+      "MDA": {
+        "note": "Moldova's parliament voted to leave in April 2026; the exit takes effect on 8 April 2027.",
+        "sources": [
+          "https://www.aa.com.tr/en/eurasia/moldova-to-exit-post-soviet-cis-bloc-in-2027-foreign-minister-says/3906761"
+        ]
+      }
+    }
+  },
+  "noRelations": [
+    {
+      "a": "USA",
+      "b": "IRN",
+      "note": "No diplomatic relations since 1980."
+    },
+    {
+      "a": "USA",
+      "b": "PRK",
+      "note": "Never had diplomatic relations."
+    },
+    {
+      "a": "ISR",
+      "b": "IRN",
+      "note": "Iran does not recognise Israel."
+    },
+    {
+      "a": "ISR",
+      "b": "SAU",
+      "note": "No relations; normalisation talks stalled by the Gaza war."
+    },
+    {
+      "a": "ISR",
+      "b": "SYR",
+      "note": "Formally at war since 1948; no relations."
+    },
+    {
+      "a": "ISR",
+      "b": "LBN",
+      "note": "No relations."
+    },
+    {
+      "a": "DZA",
+      "b": "MAR",
+      "note": "Algeria cut relations in August 2021."
+    },
+    {
+      "a": "SRB",
+      "b": "XKX",
+      "note": "Serbia does not recognise Kosovo."
+    },
+    {
+      "a": "ARM",
+      "b": "AZE",
+      "note": "No diplomatic relations yet; a peace agreement was initialled in August 2025."
+    },
+    {
+      "a": "CHN",
+      "b": "TWN",
+      "note": "China claims Taiwan; Taiwan has formal relations with only 12 UN members."
+    },
+    {
+      "a": "KOR",
+      "b": "PRK",
+      "note": "Neither recognises the other."
+    },
+    {
+      "a": "RUS",
+      "b": "UKR",
+      "note": "Ukraine cut relations on 24 February 2022."
+    },
+    {
+      "a": "RUS",
+      "b": "GEO",
+      "note": "Georgia cut relations in 2008."
+    },
+    {
+      "a": "CYP",
+      "b": "TUR",
+      "note": "Turkey does not recognise the Republic of Cyprus."
+    },
+    {
+      "a": "PAK",
+      "b": "ISR",
+      "note": "Pakistan does not recognise Israel."
+    }
+  ],
+  "treaties": [
+    {
+      "a": "USA",
+      "b": "JPN",
+      "name": "US–Japan Security Treaty",
+      "weight": 25,
+      "source": "https://en.wikipedia.org/wiki/Treaty_of_Mutual_Cooperation_and_Security_between_the_United_States_and_Japan"
+    },
+    {
+      "a": "USA",
+      "b": "KOR",
+      "name": "US–South Korea Mutual Defense Treaty",
+      "weight": 25,
+      "source": "https://en.wikipedia.org/wiki/Mutual_Defense_Treaty_(United_States%E2%80%93South_Korea)"
+    },
+    {
+      "a": "USA",
+      "b": "PHL",
+      "name": "US–Philippines Mutual Defense Treaty",
+      "weight": 25,
+      "source": "https://en.wikipedia.org/wiki/Mutual_Defense_Treaty_(United_States%E2%80%93Philippines)"
+    },
+    {
+      "a": "USA",
+      "b": "TWN",
+      "name": "Taiwan Relations Act (not a treaty)",
+      "weight": 12,
+      "source": "https://en.wikipedia.org/wiki/Taiwan_Relations_Act"
+    },
+    {
+      "a": "USA",
+      "b": "ISR",
+      "name": "US–Israel strategic partnership (not a treaty)",
+      "weight": 15,
+      "source": "https://en.wikipedia.org/wiki/Israel%E2%80%93United_States_relations"
+    },
+    {
+      "a": "RUS",
+      "b": "PRK",
+      "name": "Russia–North Korea Comprehensive Strategic Partnership Treaty (2024)",
+      "weight": 25,
+      "source": "https://en.wikipedia.org/wiki/Treaty_on_Comprehensive_Strategic_Partnership_between_Russia_and_North_Korea"
+    },
+    {
+      "a": "CHN",
+      "b": "PRK",
+      "name": "China–North Korea Treaty of Friendship (1961)",
+      "weight": 20,
+      "source": "https://en.wikipedia.org/wiki/Sino-North_Korean_Mutual_Aid_and_Cooperation_Friendship_Treaty"
+    },
+    {
+      "a": "RUS",
+      "b": "BLR",
+      "name": "Union State of Russia and Belarus",
+      "weight": 25,
+      "source": "https://en.wikipedia.org/wiki/Union_State"
+    },
+    {
+      "a": "SAU",
+      "b": "PAK",
+      "name": "Saudi–Pakistan Strategic Mutual Defence Agreement (2025)",
+      "weight": 25,
+      "source": "https://en.wikipedia.org/wiki/Strategic_Mutual_Defence_Agreement"
+    },
+    {
+      "a": "TUR",
+      "b": "AZE",
+      "name": "Shusha Declaration (2021)",
+      "weight": 20,
+      "source": "https://en.wikipedia.org/wiki/Shusha_Declaration"
+    },
+    {
+      "a": "FRA",
+      "b": "GRC",
+      "name": "France–Greece defence pact (2021)",
+      "weight": 10,
+      "source": "https://en.wikipedia.org/wiki/France%E2%80%93Greece_relations"
+    }
+  ],
+  "designations": [
+    {
+      "by": "RUS",
+      "penalty": -20,
+      "name": "Russia's list of 'unfriendly countries'",
+      "note": "Countries Russia's government has designated as unfriendly since March 2022 for imposing sanctions.",
+      "source": "https://en.wikipedia.org/wiki/List_of_unfriendly_countries_(Russia)",
+      "list": [
+        "AUT",
+        "BEL",
+        "BGR",
+        "HRV",
+        "CYP",
+        "CZE",
+        "DNK",
+        "EST",
+        "FIN",
+        "FRA",
+        "DEU",
+        "GRC",
+        "HUN",
+        "IRL",
+        "ITA",
+        "LVA",
+        "LTU",
+        "LUX",
+        "MLT",
+        "NLD",
+        "POL",
+        "PRT",
+        "ROU",
+        "SVK",
+        "SVN",
+        "ESP",
+        "SWE",
+        "USA",
+        "GBR",
+        "CAN",
+        "JPN",
+        "AUS",
+        "NZL",
+        "CHE",
+        "NOR",
+        "ISL",
+        "KOR",
+        "SGP",
+        "TWN",
+        "UKR",
+        "MNE",
+        "ALB",
+        "MKD",
+        "MCO",
+        "SMR",
+        "AND",
+        "LIE",
+        "FSM",
+        "BHS"
+      ]
+    }
+  ]
+}
