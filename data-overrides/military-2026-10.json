@@ -1,0 +1,30 @@
+{
+  "_about": "Military facts at 1 October 2026 that the equipment table lacks or has out of date, and the UN Security Council. Each entry names its source.",
+  "equipment": {
+    "RUS": { "values": { "tanks": 3460 }, "note": "Operational tanks per IISS The Military Balance 2026 (about 2,100 more in storage), as reported in May 2026; the Wikipedia table still shows a pre-war count.", "sources": ["https://www1.ru/en/news/2026/05/03/rossiia-postroila-v-13-raza-bolshe-tankov-chem-ssha.html", "https://www.scmp.com/news/world/europe/article/3251900/russia-refits-old-tanks-after-losing-3000-ukraine-war-iiss-report-says"] }
+  },
+  "nuclearSource": "SIPRI Yearbook 2026 (estimates for January 2026, released 8 June 2026); France and the United Kingdom from SIPRI Yearbook 2025",
+  "nuclear": {
+    "RUS": { "warheads": 5450, "year": 2026 },
+    "USA": { "warheads": 5200, "year": 2026 },
+    "CHN": { "warheads": 620, "year": 2026 },
+    "FRA": { "warheads": 290, "year": 2025 },
+    "GBR": { "warheads": 225, "year": 2025 },
+    "IND": { "warheads": 190, "year": 2026 },
+    "PAK": { "warheads": 170, "year": 2026 },
+    "ISR": { "warheads": 90, "year": 2026, "note": "Israel neither confirms nor denies having nuclear weapons." },
+    "PRK": { "warheads": 60, "year": 2026 }
+  },
+  "nuclearSources": ["https://www.sipri.org/media/press-release/2026/increasing-focus-nuclear-weapons-amid-heightened-escalation-risks-new-sipri-yearbook-out-now", "https://www.oneindia.com/international/russia-us-still-hold-83-of-worlds-usable-nuclear-warheads-says-sipri-report-8112669.html", "https://www.koreaherald.com/article/10790716"],
+  "unsc": {
+    "permanent": ["CHN", "FRA", "RUS", "GBR", "USA"],
+    "elected": [
+      { "code": "DNK", "from": 2025, "to": 2026 }, { "code": "GRC", "from": 2025, "to": 2026 }, { "code": "PAK", "from": 2025, "to": 2026 }, { "code": "PAN", "from": 2025, "to": 2026 }, { "code": "SOM", "from": 2025, "to": 2026 },
+      { "code": "BHR", "from": 2026, "to": 2027 }, { "code": "COL", "from": 2026, "to": 2027 }, { "code": "COD", "from": 2026, "to": 2027 }, { "code": "LVA", "from": 2026, "to": 2027 }, { "code": "LBR", "from": 2026, "to": 2027 },
+      { "code": "AUT", "from": 2027, "to": 2028 }, { "code": "KGZ", "from": 2027, "to": 2028 }, { "code": "PRT", "from": 2027, "to": 2028 }, { "code": "TTO", "from": 2027, "to": 2028 }, { "code": "ZWE", "from": 2027, "to": 2028 }
+    ],
+    "presidencyOct2026": "GRC",
+    "presidencyNote": "The presidency rotates monthly in English alphabetical order of member names; Greece held it in October 2026.",
+    "sources": ["https://passblue.com/2026/06/03/five-new-countries-elected-to-the-un-security-councils-2027-28-term/", "https://www.securitycouncilreport.org/monthly-forecast/2026-10/overview-94.php", "https://greekcitytimes.com/2026/10/01/greece-assumes-un-security-council-presidency-as-of-today/"]
+  }
+}

@@ -17,15 +17,19 @@ The owner is building this to become a detailed, in-depth game; early playtests 
   - `src/tiles.ts` — satellite tile layer (EOX Sentinel-2 cloudless, Web Mercator tiles on the sphere, level of detail, ancestor fallback while loading).
   - `src/sim/model.ts` — the simulation (economy, money, trade, oil, military). Pure data in, data out; no DOM.
   - `src/sim/diplomacy.ts` — relations, organisations, diplomatic actions and AI reactions. Relations = data-based components + `st.diplo.rel` changes; lasting trade effects go through `st.flowMods`.
-  - `src/main.ts` — UI, game loop, saving (localStorage key `geopolitical.save.v3`).
+  - `src/sim/war.ts` — wars by province (`st.war.ctl` = region index → holder and share), casualties, exhaustion, peace and truces.
+  - `src/sim/ai.ts` — AI governments' own goals each month (defence, budgets, trade deals, sanctions, wars, peace, BRICS, scheduled events).
+  - `src/sim/unsc.ts` — UN Security Council: members (real to 2028, then game elections), presidency, drafts, votes, vetoes.
+  - `src/main.ts` — UI, game loop, saving (localStorage key `geopolitical.save.v4`).
   - `src/data.ts` — scenario types and loader.
 - `scripts/` — data pipeline (see README). Outputs are committed in `public/data/` and `public/flags/`.
 - `data-overrides/leaders-2026-10.json` — leaders checked by hand against news reports (with source links). Wikidata is the fallback.
 - `data-overrides/economy-2026-10.json` (tax corrections, euro-area members) and `data-overrides/trade-2026-10.json` (Brent price, US tariff level, sanctions in force), all with sources.
 - `public/data/economy.json` (tax rates, ratings, central bank rates, energy, policy facts) and `public/data/trade.json` (bilateral goods trade, $bn) come from `fetch-economy.mjs` and `fetch-trade.mjs`.
-- Saves are versioned (`GameState.version`, localStorage key `geopolitical.save.v3`); bump both when the state shape changes.
+- Saves are versioned (`GameState.version` 4, localStorage key `geopolitical.save.v4`); bump both when the state shape changes.
 - `data-overrides/diplomacy-2026-10.json` — organisations tracked, membership corrections and suspensions, treaties, hostilities, pairs without relations, Russia's unfriendly-countries list (all sourced). The UN voting CSV has Windows line endings.
 - `data-overrides/control-2026-10.json` — Sudan control by state, Natural Earth breakaway areas to use, the start-date briefing and areas described but not drawn, all with sources.
+- `data-overrides/military-2026-10.json` — equipment fixes, nuclear warheads (SIPRI 2026), UNSC members and presidency, with sources. `public/data/regions.*` (Natural Earth admin-1, from build-regions.mjs, needs `.cache/control.geojson`).
 - Base map = internationally recognised borders (Crimea → Ukraine, Golan → Syria are moved in build-geometry.mjs); de facto control is the overlay layer.
 - `.github/workflows/deploy.yml` — GitHub Pages deploy on push to `main`.
 

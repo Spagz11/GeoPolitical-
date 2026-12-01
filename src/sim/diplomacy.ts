@@ -103,6 +103,9 @@ export function relationLabel(v: number, war = false) {
   if (war) return 'At war';
   return v >= 60 ? 'Close ally' : v >= 30 ? 'Friendly' : v >= 8 ? 'Cordial' : v > -8 ? 'Neutral' : v > -30 ? 'Cool' : v > -60 ? 'Hostile' : 'Very hostile';
 }
+export const shiftRelation = (st: GameState & { diplo: DiploState }, a: string, b: string, v: number) => {
+  shift(st, a, b, v);
+};
 const shift = (st: GameState & { diplo: DiploState }, a: string, b: string, v: number) => {
   const k = pair(a, b);
   st.diplo.rel[k] = Math.max(-80, Math.min(80, (st.diplo.rel[k] || 0) + v));
@@ -267,7 +270,8 @@ export function diplomacyMonth(sc: Scenario, st: GameState & { diplo: DiploState
   d.offers = d.offers.filter((o) => o.expires > st.months);
   // Friendly trading partners sometimes propose trade agreements.
   if (Math.random() < 0.25) {
-    const cands = Object.keys(sc.trade.flows[me] || {}).filter((c) => st.nations[c] && !d.deals.includes(pair(me, c)) && !d.offers.some((o) => o.from === c) && relation(sc, st, me, c) >= 35);
+    const sameBloc = (c: string) => TRADE_BLOCS.some((o) => membersOf(st, o).includes(me) && membersOf(st, o).includes(c));
+    const cands = Object.keys(sc.trade.flows[me] || {}).filter((c) => st.nations[c] && !d.deals.includes(pair(me, c)) && !d.offers.some((o) => o.from === c) && !sameBloc(c) && relation(sc, st, me, c) >= 35);
     if (cands.length) {
       const c = cands[Math.floor(Math.random() * Math.min(cands.length, 15))];
       d.offers.push({ from: c, kind: 'deal', expires: st.months + 3 });

@@ -21,7 +21,10 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 - Trade: real 2025 goods trade with every partner (UN Comtrade), sanctions in force on 1 Oct 2026, and buttons to impose or lift sanctions; tariff changes shrink imports and hit partners' exports.
 - Diplomacy: 24 alliances and blocs with their membership on 1 Oct 2026 (NATO, EU, BRICS, SCO, CSTO, AU, ASEAN, GCC, G7, G20, OPEC and more, including suspensions), bilateral defence treaties, and a relations score between every pair of countries built from 2025 UN voting, shared membership, sanctions, hostilities and trade. Actions: state visits, aid, trade deals, condemnations, sanctions, cutting or restoring relations, joining or leaving organisations. AI governments retaliate against tariffs and sanctions, allies take sides, and friendly partners propose trade deals.
 - Energy and oil: oil and gas production and use per country; Brent starts at its real $102.59 with the Strait of Hormuz closed, and oil exporters and importers gain or lose as the price moves.
-- Military: troop targets, readiness, equipment and a comparable power index.
+- Military: equipment by type, nuclear warheads, troop targets, readiness and a comparable power index.
+- War: fronts move province by province from the real lines of 1 Oct 2026 (Ukraine, Iran); declare war, watch casualties and war-weariness, and offer peace on current lines. Allies with defence treaties join in.
+- AI governments pursue their own goals with each other: they arm up, mobilise, fix budgets, sign trade deals, sanction rivals, start wars against weaker hostile neighbours and sue for peace.
+- UN Security Council tab: the real council for 2026–27 with Greece presiding in October 2026, drafts on wars, ceasefires and humanitarian aid, votes and vetoes; you can table drafts or ask an ally to.
 - World rankings and a news feed. Games save automatically in the browser.
 
 ## Data sources
@@ -48,11 +51,15 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 | Government revenue and spending | IMF Fiscal Monitor; interest from IMF Public Finances in Modern History | |
 | Military spending | [SIPRI Military Expenditure Database](https://www.sipri.org/databases/milex) 1949–2025 (v1.2) | 2025 values. |
 | Active, reserve and paramilitary personnel | IISS *The Military Balance* 2024/2025, as tabulated on Wikipedia | Edition year shown per country. |
+| Equipment (tanks, artillery, aircraft, ships…) | IISS *The Military Balance*, as tabulated on Wikipedia "List of countries by level of military equipment" | Rows dated 2020–2024; Russia's tanks corrected in `data-overrides/military-2026-10.json`. |
+| Nuclear warheads | SIPRI Yearbook 2026 (France and UK: 2025 edition) | `data-overrides/military-2026-10.json`. |
+| UN Security Council members and presidency | UN, Security Council Report, PassBlue (elections of 2024–2026) | Members to 2028; later seats are elected by the game. |
+| Provinces for wars | Natural Earth 1:10m admin-1 (public domain) | Starting occupation from the control layer. |
 | Leaders, government type, capital, currency, flag | Wikidata, filtered to office holders on 1 Oct 2026 | Changes in 2025–26 checked by hand against news reports: `data-overrides/leaders-2026-10.json`. |
 | Area, life expectancy, urbanisation, internet use, trade | World Bank World Development Indicators | Most recent year available. |
 
 Values the game invents (approval, stability, readiness, equipment value, military power, borrowing
-costs, rating changes, and how the economy responds to policy) are labelled **game model** in the
+costs, rating changes, how the economy responds to policy, front movement, casualties, war-weariness, AI decisions and Security Council votes) are labelled **game model** in the
 interface; budget categories and tax rates without data are tagged **estimate**.
 
 ## Develop
@@ -99,6 +106,14 @@ NODE_USE_ENV_PROXY=1 npm run data:trade
 
 ```bash
 NODE_USE_ENV_PROXY=1 npm run data:diplomacy
+```
+
+```bash
+NODE_USE_ENV_PROXY=1 npm run data:military
+```
+
+```bash
+NODE_USE_ENV_PROXY=1 npm run data:regions
 ```
 
 Run `NODE_USE_ENV_PROXY=1 npm run data:control` before `data:geo`: the control areas are built into the globe geometry. `data:trade` makes a few hundred requests to UN Comtrade and takes about 15 minutes the first time (results are cached in `.cache/comtrade/`).

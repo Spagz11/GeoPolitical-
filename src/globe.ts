@@ -56,6 +56,10 @@ export class Globe {
   private borders: THREE.LineSegments;
   private fronts: THREE.LineSegments;
   private selBorders: THREE.LineSegments | null = null;
+  private regionPalette: THREE.DataTexture;
+  private regionData: Uint8Array;
+  private regionLines: THREE.LineSegments | null = null;
+  private regionRings: number[][] = [];
   private tiles: TileLayer;
   private labels: CanvasRenderingContext2D;
   private ringsByUnit: number[][] = [];
@@ -149,6 +153,32 @@ export class Globe {
     landMesh.frustumCulled = false;
     this.scene.add(landMesh);
 
+    // ---- Regions (provinces) for occupation during wars: transparent unless painted.
+    const rg = sc.regionGeo;
+    const rnV = rg.meshPos.length / 2;
+    const rpos = new Float32Array(rnV * 3), runit = new Float32Array(rnV), rhatch = new Float32Array(rnV).fill(1);
+    for (let i = 0; i < rnV; i++) {
+      const p = toXYZ(rg.meshPos[2 * i], rg.meshPos[2 * i + 1], R_FILL + R_FILL_STEP * 9);
+      rpos[3 * i] = p.x; rpos[3 * i + 1] = p.y; rpos[3 * i + 2] = p.z; runit[i] = rg.meshUnit[i];
+    }
+    const rgeo = new THREE.BufferGeometry();
+    rgeo.setAttribute('position', new THREE.BufferAttribute(rpos, 3));
+    rgeo.setAttribute('aUnit', new THREE.BufferAttribute(runit, 1));
+    rgeo.setAttribute('aHatch', new THREE.BufferAttribute(rhatch, 1));
+    rgeo.setIndex(new THREE.BufferAttribute(rg.meshIdx, 1));
+    const RPW = 256, RPH = Math.ceil(sc.regions.length / RPW);
+    this.regionData = new Uint8Array(RPW * RPH * 4);
+    this.regionPalette = new THREE.DataTexture(this.regionData, RPW, RPH, THREE.RGBAFormat);
+    this.regionPalette.magFilter = this.regionPalette.minFilter = THREE.NearestFilter;
+    const rmat = this.landMat.clone();
+    rmat.uniforms = { ...this.landMat.uniforms, uPalette: { value: this.regionPalette }, uPW: { value: RPW }, uPH: { value: RPH }, uStripe: this.landMat.uniforms.uStripe };
+    const rmesh = new THREE.Mesh(rgeo, rmat);
+    rmesh.renderOrder = 2;
+    rmesh.frustumCulled = false;
+    this.scene.add(rmesh);
+    const rnR = rg.ringTable.length / 4;
+    for (let r = 0; r < rnR; r++) (this.regionRings[rg.ringTable[4 * r + 2]] ||= []).push(r);
+
     // ---- Borders (countries) and front lines (control areas)
     const nR = g.ringTable.length / 4;
     const bpts: number[] = [], fpts: number[] = [];
@@ -217,6 +247,44 @@ export class Globe {
       this.paletteData[4 * i + 3] = Math.round(Math.max(0, Math.min(1, a)) * 255);
     });
     this.palette.needsUpdate = true;
+    this.dirty = true;
+  }
+
+  /** Colour and opacity (0–1) of every region; drawn hatched over the countries. */
+  paintRegions(style: (i: number) => [string, number]) {
+    const tmp = new THREE.Color();
+    this.sc.regions.forEach((_, i) => {
+      const [c, a] = style(i);
+      tmp.set(c);
+      this.regionData[4 * i] = Math.round(tmp.r * 255); this.regionData[4 * i + 1] = Math.round(tmp.g * 255);
+      this.regionData[4 * i + 2] = Math.round(tmp.b * 255); this.regionData[4 * i + 3] = Math.round(Math.max(0, Math.min(1, a)) * 255);
+    });
+    this.regionPalette.needsUpdate = true;
+    this.dirty = true;
+  }
+
+  /** Draw province borders for these countries (those at war). */
+  showRegionBorders(codes: string[]) {
+    if (this.regionLines) { this.scene.remove(this.regionLines); this.regionLines.geometry.dispose(); this.regionLines = null; }
+    if (!codes.length) { this.dirty = true; return; }
+    const set = new Set(codes), g = this.sc.regionGeo, pts: number[] = [];
+    this.sc.regions.forEach((r, ri) => {
+      if (!set.has(r.country)) return;
+      for (const k of this.regionRings[ri] || []) {
+        const start = g.ringTable[4 * k], count = g.ringTable[4 * k + 1];
+        for (let j = 0; j < count; j++) {
+          const a = start + j, b = start + ((j + 1) % count);
+          const p = toXYZ(g.ringCoords[2 * a], g.ringCoords[2 * a + 1], R_LINE * 0.9999995), q = toXYZ(g.ringCoords[2 * b], g.ringCoords[2 * b + 1], R_LINE * 0.9999995);
+          pts.push(p.x, p.y, p.z, q.x, q.y, q.z);
+        }
+      }
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    this.regionLines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: this.theme.border, transparent: true, opacity: 0.35, depthWrite: false }));
+    this.regionLines.renderOrder = 3;
+    this.regionLines.frustumCulled = false;
+    this.scene.add(this.regionLines);
     this.dirty = true;
   }
 

@@ -3,23 +3,27 @@ import { loadScenario, SOURCE_LABEL, type Country, type Scenario, type StatKey, 
 import { Globe, type GlobeTheme } from './globe';
 import {
   BUDGET_KEYS, BUDGET_LABEL, TAX_KEYS, TAX_LABEL, RATINGS, newGame, stepMonth, recordHistory, playerReport, spendingPct, interestPct, deficitPct, debtPct,
-  revenuePct, gdpPerCapita, defenseBn, personnelBn, militaryPower, costPerSoldier, worldGrowth, rating, marketYield, netOilBn,
+  revenuePct, gdpPerCapita, defenseBn, personnelBn, militaryPower, worldGrowth, rating, marketYield, netOilBn,
   exportsTo, tradeTotals, sanctioned, touchAllPartners,
   type GameState, type Nation, type BudgetKey, type TaxKey,
 } from './sim/model';
 import {
   initDiplomacy, diplomacyMonth, relationParts, relation, relationLabel, doAction, cooldownLeft, aidAmount, dealChance, joinChance,
-  answerOffer, tariffReaction, membersOf, orgsOf, JOINABLE, type DiploAction,
+  answerOffer, tariffReaction, membersOf, orgsOf, JOINABLE, shiftRelation, type DiploAction,
 } from './sim/diplomacy';
+import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
+import { aiMonth, answerPeace } from './sim/ai';
+import { initUnsc, unscMonth, bindUnsc, councilMembers, presidency, isPermanent, tableDraft, memberVote, type Vote, type DraftKind } from './sim/unsc';
+import { FORCE_KEYS, type ForceKey } from './data';
 
-const SAVE_KEY = 'geopolitical.save.v3';
+const SAVE_KEY = 'geopolitical.save.v4';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 let sc: Scenario;
 let globe: Globe;
 let st: GameState | null = null;
-let tab: 'country' | 'economy' | 'trade' | 'diplomacy' | 'military' | 'world' = 'country';
+let tab: 'country' | 'economy' | 'trade' | 'diplomacy' | 'military' | 'un' | 'world' = 'country';
 let focus: string | null = null; // country shown in the Country tab
 let pickCode: string | null = null; // start-screen choice
 let mapMode: MapMode = 'political';
@@ -255,14 +259,14 @@ function renderSheet() {
   const el = $('sheet');
   el.hidden = false;
   el.className = 'glass' + (sheetMin ? ' min' : '');
-  const tabs: [typeof tab, string][] = [['country', 'Country'], ['economy', 'Economy'], ['trade', 'Trade'], ['diplomacy', 'Diplomacy'], ['military', 'Military'], ['world', 'World']];
+  const tabs: [typeof tab, string][] = [['country', 'Country'], ['economy', 'Economy'], ['trade', 'Trade'], ['diplomacy', 'Diplomacy'], ['military', 'Military'], ['un', 'UN'], ['world', 'World']];
   const body = el.querySelector('.body');
   // Keep the scroll position when the same tab redraws; start at the top on a new tab.
   const scroll = body && el.dataset.tab === tab ? body.scrollTop : 0;
   el.dataset.tab = tab;
   el.innerHTML = `<button class="grab" data-act="sheet" aria-label="${sheetMin ? 'Expand panel' : 'Collapse panel'}"><i></i></button>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
-    <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'economy' ? economyView() : tab === 'trade' ? tradeView() : tab === 'diplomacy' ? diplomacyView() : tab === 'military' ? militaryView() : worldView()}</div>`;
+    <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'economy' ? economyView() : tab === 'trade' ? tradeView() : tab === 'diplomacy' ? diplomacyView() : tab === 'military' ? militaryView() : tab === 'un' ? unView() : worldView()}</div>`;
   const nb = el.querySelector('.body');
   if (nb) nb.scrollTop = scroll;
   bindSliders();
@@ -310,6 +314,7 @@ function countryView(code: string): string {
     ${kv('Area', c.areaKm2 ? Math.round(c.areaKm2).toLocaleString('en-US') + ' km²' : '—')}
   </div>`;
   h += econCard(code);
+  if (st && code !== st.player) h += forcesTable(code);
   const more: string[] = [];
   if (c.stats.lifeExpectancy) more.push(kv('Life expectancy', c.stats.lifeExpectancy.v.toFixed(1) + ' yrs', srcNote(c, 'lifeExpectancy')));
   if (c.stats.internetPct) more.push(kv('Internet use', pct(c.stats.internetPct.v, 0), srcNote(c, 'internetPct')));
@@ -479,28 +484,108 @@ function tradeView(): string {
     </div>`;
 }
 
+const FORCE_LABEL: Record<ForceKey, string> = { tanks: 'Main battle tanks', aircraft: 'Combat aircraft', helicopters: 'Attack helicopters', carriers: 'Aircraft carriers', amphibious: 'Amphibious ships', cruisers: 'Cruisers', destroyers: 'Destroyers', frigates: 'Frigates', corvettes: 'Corvettes', nuclearSubs: 'Nuclear submarines', subs: 'Other submarines', satellites: 'Military satellites' };
+function forcesTable(code: string) {
+  const n = st?.nations[code], eq = sc.military.equipment[code];
+  if (!eq && !n) return '';
+  const rows = FORCE_KEYS.filter((k) => (eq?.[k] || 0) > 0 || (n?.forces[k] || 0) > 0.5).map((k) => {
+    const start = eq?.[k] ?? 0, now = n ? Math.round(n.forces[k] || 0) : start;
+    return `<div><span>${FORCE_LABEL[k]}</span><b class="num">${now.toLocaleString('en-US')}${n && Math.abs(now - start) >= 1 ? ` <small class="${now < start ? 'down' : 'up'}">${now < start ? '' : '+'}${(now - start).toLocaleString('en-US')}</small>` : ''}</b></div>`;
+  }).join('');
+  const nuc = sc.military.nuclear[code];
+  return `<div><h3>Equipment</h3><div class="ledger">${rows || '<p class="note">No equipment data.</p>'}
+    ${nuc ? `<div class="tot"><span>Nuclear warheads</span><b class="num">≈${nuc.warheads.toLocaleString('en-US')}</b></div>` : ''}</div>
+    <p class="src">${eq ? `<a href="${esc(sc.military.sources.equipmentUrl)}" target="_blank" rel="noopener">${esc(sc.military.sources.equipment)}</a>` : 'No published data: game estimate from troop numbers.'}${eq?._fix ? ` · ${esc(eq._fix.note)}` : ''}${nuc ? ` · Warheads: ${esc(sc.military.sources.nuclear)}${nuc.note ? ' ' + esc(nuc.note) : ''}` : ''}${n ? ' · Changes since Oct 2026 are the game model.' : ''}</p></div>`;
+}
+function warCard(w: War) {
+  const me = st!.player;
+  const side = (list: string[]) => list.map((c) => `${flagImg(sc.countries[c], '')}${esc(sc.countries[c]?.name || c)}`).join(' ');
+  const mine = w.attackers.includes(me) || w.defenders.includes(me);
+  const occ = w.defenders.map((d) => ({ d, o: occupiedArea(sc, st!, d) })).filter((x) => x.o.km2 > 1);
+  const exh = (c: string) => `<div class="slider"><div class="lab"><span>${esc(sc.countries[c]?.name || c)} war-weariness</span><b>${Math.round(w.exhaustion[c] || 0)}%</b></div><div class="meter" style="--c:var(--bad)"><i style="width:${w.exhaustion[c] || 0}%"></i></div></div>`;
+  return `<div class="war"><span class="tier" style="--c:${w.ended ? 'var(--good)' : '#d32f2f'}">${w.ended ? 'Ended ' + fmtDate(w.ended) : 'At war'}</span>
+    <b>${esc(w.name)}</b><span class="note">${w.origin === 'data' ? 'In progress on 1 Oct 2026' : 'Began ' + fmtDate(w.start)}</span>
+    <div class="sides"><span>${side(w.attackers)}</span><span class="note">against</span><span>${side(w.defenders)}</span></div>
+    ${occ.map((x) => `<span class="note">${esc(sc.countries[x.d]?.name)}: ${Math.round(x.o.km2).toLocaleString('en-US')} km² (${(x.o.share * 100).toFixed(1)}%) held by the other side</span>`).join('')}
+    <span class="note">Casualties since Oct 2026 (killed and wounded, game model): ${[...w.attackers, ...w.defenders].filter((c) => w.casualties[c]).map((c) => `${esc(sc.countries[c]?.name)} ${people((w.casualties[c] || 0) * 1000)}`).join(' · ') || 'none yet'}</span>
+    ${!w.ended && mine ? [...w.attackers, ...w.defenders].filter((c) => st!.nations[c]).slice(0, 4).map(exh).join('') : ''}
+    ${!w.ended && mine ? `<div class="row"><button class="btn small primary" data-war="peace:${w.id}">Offer peace on current lines</button></div>` : ''}
+    ${w.outcome ? `<span class="note">${esc(w.outcome)}</span>` : ''}</div>`;
+}
 function militaryView(): string {
   const n = st!.nations[st!.player], c = sc.countries[st!.player];
   const ranks = Object.values(st!.nations).map((x) => ({ code: x.code, p: militaryPower(x) })).sort((a, b) => b.p - a.p);
   const myRank = ranks.findIndex((r) => r.code === n.code) + 1;
   const pay = personnelBn(n), total = defenseBn(n);
-  let h = `<div class="grid">
+  const mine = st!.war.wars.filter((w) => w.attackers.includes(n.code) || w.defenders.includes(n.code));
+  const others = activeWars(st!).filter((w) => !mine.includes(w));
+  return `${mine.length ? `<div><h3>Your wars</h3><div class="wars">${mine.map(warCard).join('')}</div></div>` : ''}
+  <div class="grid">
     ${kv('Active troops', people(n.active), srcNote(c, 'activeTroops'))}
     ${kv('Reserves', people(n.reserve), srcNote(c, 'reserveTroops'))}
-    ${kv('Paramilitary', people(n.paramilitary), srcNote(c, 'paramilitary'))}
     ${kv('Defence budget', money(total), `${n.budget.defense.toFixed(1)}% of GDP`)}
     ${kv('Military power', militaryPower(n).toLocaleString('en-US'), `world rank ${myRank} · game model`)}
-    ${kv('Equipment value', money(n.equipment), 'game model')}
+    ${kv('Land strength', Math.round(landPower(n)).toLocaleString('en-US'), 'game model')}
+    ${kv('Air and sea strength', Math.round(airNavalPower(n)).toLocaleString('en-US'), 'game model')}
   </div>
+  ${forcesTable(n.code)}
   <div><h3>Readiness (game model)</h3><div class="meter" style="--c:${n.readiness < 40 ? 'var(--bad)' : 'var(--good)'}"><i style="width:${n.readiness}%"></i></div>
-    <p class="note" style="margin-top:6px">Pay for ${people(n.active)} troops costs about ${money(pay)} a year (${money(costPerSoldier(n) / 1e9)} each); the rest of the defence budget, ${money(Math.max(0, total - pay))}, buys and maintains equipment.</p></div>
+    <p class="note" style="margin-top:6px">Pay for ${people(n.active)} troops costs about ${money(pay)} a year; the rest of the defence budget, ${money(Math.max(0, total - pay))}, buys and maintains equipment. Equipment numbers drift towards what that budget can sustain.</p></div>
   <div class="slider"><div class="lab"><span>Target active force</span><b id="v-troops">${people(n.targetActive)}</b></div>
     <input type="range" id="s-troops" data-troops="1" min="${Math.round(n.active * 0.4)}" max="${Math.round(Math.max(n.active * 2, n.active + 20000))}" step="${Math.max(100, Math.round(n.active / 200))}" value="${Math.round(n.targetActive)}">
     <div class="base">Recruitment or demobilisation moves about 2% a month toward the target.</div></div>
+  ${others.length ? `<div><h3>Other wars</h3><div class="wars">${others.map(warCard).join('')}</div></div>` : ''}
   <div><h3>Strongest militaries (game model)</h3><div class="rank">${ranks.slice(0, 10).map((r, i) => rankRow(i + 1, r.code, r.p.toLocaleString('en-US'))).join('')}
     ${myRank > 10 ? rankRow(myRank, n.code, militaryPower(n).toLocaleString('en-US')) : ''}</div></div>
-  <p class="note">Troop numbers come from the IISS Military Balance. Spending comes from SIPRI. Power, equipment and readiness are game estimates built from spending, troops and income per person; detailed equipment (tanks, aircraft, ships) is on the roadmap.</p>`;
-  return h;
+  <p class="note">Fronts move province by province on the balance of land forces (defenders get a 25% edge); countries without a shared border fight by air and sea. Allies in NATO, the CSTO, the Alliance of Sahel States and strong defence treaties join defensive wars. All of this is a game model.</p>`;
+}
+
+const VOTE_LABEL: Record<Vote, string> = { yes: 'In favour', no: 'Against', abstain: 'Abstain' };
+function unView(): string {
+  const me = st!.player, members = councilMembers(sc, st!.date), pres = presidency(sc, st!.date);
+  const onCouncil = members.includes(me);
+  const kindLabel: Record<DraftKind, string> = { ceasefire: 'Ceasefire', condemn: 'Condemnation', sanctions: 'Sanctions', humanitarian: 'Humanitarian', peacekeeping: 'Peacekeeping' };
+  const memberTile = (c: string) => `<button class="member${c === me ? ' me' : ''}" data-focus="${c}">${flagImg(sc.countries[c], '')}<span>${esc(sc.countries[c]?.name || c)}</span>${isPermanent(sc, c) ? '<i class="tag">P5</i>' : `<i class="note">to ${sc.military.unsc.elected.find((e) => e.code === c)?.to}</i>`}${c === pres ? '<i class="tag ok">President</i>' : ''}</button>`;
+  type DraftT = GameState['unsc']['pending'][number];
+  const draft = (d: DraftT) => {
+    const v = st!.unsc.playerVotes[d.id];
+    const preview = members.map((m) => [m, memberVote(sc, st!, m, d)] as const);
+    const yes = preview.filter((x) => x[1] === 'yes').length;
+    return `<div class="draft"><span class="tier" style="--c:var(--warn)">${kindLabel[d.kind]}</span><b>${esc(d.title)}</b>
+      <span class="note">Tabled by ${esc(sc.countries[d.sponsor]?.name || d.sponsor)} · vote at the start of next month · currently ${yes} of 15 likely in favour${preview.some((x) => isPermanent(sc, x[0]) && x[1] === 'no') ? ', facing a veto' : ''}</span>
+      ${onCouncil ? `<div class="row">${(['yes', 'no', 'abstain'] as Vote[]).map((x) => `<button class="btn small ${v === x ? 'primary' : ''}" data-unvote="${d.id}:${x}">${x === 'no' && isPermanent(sc, me) ? 'Veto' : VOTE_LABEL[x]}</button>`).join('')}</div>` : ''}</div>`;
+  };
+  const result = (d: DraftT) => `<div class="draft"><span class="tier" style="--c:${d.result === 'adopted' ? 'var(--good)' : 'var(--bad)'}">${d.result === 'adopted' ? 'Adopted' : d.result === 'vetoed' ? 'Vetoed' : 'Failed'}</span><b>${esc(d.title)}</b>
+    <span class="note">${fmtDate(d.voted!)} · tabled by ${esc(sc.countries[d.sponsor]?.name || d.sponsor)}${d.vetoedBy?.length ? ` · vetoed by ${d.vetoedBy.map((x) => esc(sc.countries[x]?.name || x)).join(', ')}` : ''}</span>
+    <div class="votes">${Object.entries(d.votes || {}).map(([m, x]) => `<span class="vote ${x}" title="${esc(sc.countries[m]?.name || m)}: ${VOTE_LABEL[x]}">${flagImg(sc.countries[m], '')}</span>`).join('')}</div></div>`;
+  const targets = Object.keys(st!.nations).filter((c) => c !== me).sort((a, b) => (sc.countries[a]?.name || a).localeCompare(sc.countries[b]?.name || b));
+  const wars = activeWars(st!);
+  const friend = members.filter((m) => m !== me).sort((a, b) => relation(sc, st!, me, b) - relation(sc, st!, me, a))[0];
+  return `<div><h3>Security Council, ${fmtDate(st!.date).replace(/^\d+ /, '')}</h3><div class="members">${members.map(memberTile).join('')}</div>
+      <p class="note">${onCouncil ? `${esc(sc.countries[me].name)} has a seat${isPermanent(sc, me) ? ' and a veto' : ''}.` : `${esc(sc.countries[me].name)} is not on the council.`} A resolution needs 9 votes and no veto from the five permanent members.</p></div>
+    <div><h3>On the agenda</h3>${st!.unsc.pending.map(draft).join('') || '<p class="note">No drafts on the table.</p>'}</div>
+    <div><h3>${onCouncil ? 'Table a draft resolution' : `Ask ${friend ? esc(sc.countries[friend]?.name) : 'a council member'} to table a draft`}</h3>
+      <div class="row"><select id="unkind" aria-label="Type of resolution">${(Object.keys(kindLabel) as DraftKind[]).map((k) => `<option value="${k}">${kindLabel[k]}</option>`).join('')}</select>
+      <select id="untarget" aria-label="Country or war">${wars.map((w) => `<option value="war:${w.id}">${esc(w.name)}</option>`).join('')}${targets.map((c) => `<option value="${c}">${esc(sc.countries[c]?.name || c)}</option>`).join('')}</select>
+      <button class="btn small primary" data-act="undraft">${onCouncil ? 'Table' : 'Ask'}</button></div>
+      <p class="note">${onCouncil ? 'Council members vote on it next month.' : `Your chance depends on your relations with ${friend ? esc(sc.countries[friend]?.name) : 'them'} (game model).`}</p></div>
+    <div><h3>Recent votes</h3>${st!.unsc.history.slice(0, 12).map(result).join('') || '<p class="note">No votes yet in this game.</p>'}</div>
+    <p class="src">Members and presidency: ${sc.military.unsc.sources.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">[${i + 1}]</a>`).join(' ')}. ${esc(sc.military.unsc.presidencyNote)} Austria, Kyrgyzstan, Portugal, Trinidad and Tobago and Zimbabwe join on 1 January 2027; later members are elected in the game each June. Drafts and votes are a game model based on relations.</p>`;
+}
+
+/** Shade provinces held by the other side where the game has changed control or a war started in the game. */
+function paintWar() {
+  if (!st) return;
+  const front = css('--front');
+  const gameWar = new Set(activeWars(st).filter((w) => w.origin === 'game').flatMap((w) => [...w.attackers, ...w.defenders]));
+  globe.paintRegions((i) => {
+    const c = st!.war.ctl[i], r = sc.regions[i];
+    const start = r.occupied?.share || 0;
+    if (!c || c.by === r.country) return ['#000000', 0];
+    const changed = Math.abs(c.share - (r.occupied?.by === c.by ? start : 0)) > 0.01;
+    return changed || gameWar.has(r.country) ? [front, 0.25 + 0.5 * c.share] : ['#000000', 0];
+  });
+  globe.showRegionBorders([...new Set(activeWars(st).flatMap((w) => [...w.attackers, ...w.defenders]))]);
 }
 
 const RANKS: Record<string, { label: string; get: (n: Nation) => number; fmt: (v: number) => string }> = {
@@ -601,6 +686,7 @@ function relationsBlock(code: string): string {
       ${btn('condemn', 'Condemn')}
       ${isSanctioned ? `<button class="btn small" data-diplo="lift:${code}">Lift sanctions</button>` : `<button class="btn small danger" data-diplo="sanction:${code}">Sanction</button>`}
       ${noRel ? '' : `<button class="btn small danger" data-diplo="cut:${code}">Cut relations</button>`}
+      ${atWar(st, st.player, code) ? '<span class="tag war">At war</span>' : `<button class="btn small danger" data-war="declare:${code}">Declare war</button>`}
     </div></div>`;
 }
 
@@ -678,7 +764,12 @@ function tick() {
       if (next.slice(0, 7) !== st.date.slice(0, 7)) {
         const p = st.nations[st.player];
         const before = { gdp: p.gdp, approval: p.approval, debtPct: debtPct(p) };
-        const world = [...stepMonth(st, sc), ...diplomacyMonth(sc, st)];
+        const allies = new Set([st.player, ...Object.values(st.diplo.orgs).filter((m) => m.includes(st!.player)).flat()]);
+        const relevant = (x: { involves: string[]; major?: boolean }) => x.major || x.involves.some((c) => c === st!.player || (allies.has(c) && x.involves.length > 1)) || x.involves.some((c) => (st!.nations[c]?.gdp || 0) > 1500);
+        const world = [
+          ...stepMonth(st, sc), ...diplomacyMonth(sc, st),
+          ...stepWars(sc, st).filter(relevant), ...aiMonth(sc, st).filter(relevant), ...unscMonth(sc, st).filter(relevant),
+        ].map((x) => ({ text: x.text, tone: x.tone }));
         st.date = next;
         recordHistory(st);
         for (const r of [...world, ...playerReport(before, p)].reverse()) st.news.unshift({ date: st.date, ...r });
@@ -688,7 +779,7 @@ function tick() {
     }
     const d = document.getElementById('date');
     if (d) d.textContent = fmtDate(st.date);
-    if (changedMonth) { save(); renderTop(); renderSheet(); if (mapMode !== 'political') recolor(); }
+    if (changedMonth) { save(); renderTop(); renderSheet(); recolor(); paintWar(); }
   }
   requestAnimationFrame(tick);
 }
@@ -697,11 +788,14 @@ function tick() {
 // Save / load (browser storage; per device)
 function save() { try { if (st) localStorage.setItem(SAVE_KEY, JSON.stringify(st)); } catch { /* storage full or blocked */ } }
 function loadSave(): GameState | null {
-  try { const s = localStorage.getItem(SAVE_KEY); const g = s ? (JSON.parse(s) as GameState) : null; return g && g.version === 3 && g.diplo && sc.countries[g.player] ? g : null; } catch { return null; }
+  try { const s = localStorage.getItem(SAVE_KEY); const g = s ? (JSON.parse(s) as GameState) : null; return g && g.version === 4 && g.diplo && g.war && g.unsc && sc.countries[g.player] ? g : null; } catch { return null; }
 }
 
 function startGame(g: GameState) {
   st = g;
+  bindUnsc(st);
+  st.war.truces ||= {};
+  paintWar();
   $('start').hidden = true;
   focus = st.player; tab = 'country'; speed = 0;
   globe.player = st.player;
@@ -715,7 +809,7 @@ function startGame(g: GameState) {
 // Events
 document.addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
-  const el = t.closest<HTMLElement>('[data-act],[data-tab],[data-mode],[data-speed],[data-focus],[data-pick],[data-diplo],[data-offer]');
+  const el = t.closest<HTMLElement>('[data-act],[data-tab],[data-mode],[data-speed],[data-focus],[data-pick],[data-diplo],[data-offer],[data-war],[data-unvote]');
   if (!el) return;
   if (el.dataset.pick) {
     pickCode = el.dataset.pick; globe.select(pickCode); globe.flyTo(pickCode); recolor(); renderStart(($('search') as HTMLInputElement).value);
@@ -731,7 +825,7 @@ document.addEventListener('click', (e) => {
   } else if (el.dataset.focus) {
     focus = el.dataset.focus; focusArea = null; tab = 'country'; sheetMin = false; globe.select(focus); globe.flyTo(focus); recolor(); renderSheet();
   } else if (el.dataset.act === 'lead' && pickCode) {
-    const g = newGame(sc, pickCode); g.diplo = initDiplomacy(sc); startGame(g);
+    const g = newGame(sc, pickCode); g.diplo = initDiplomacy(sc); g.war = initWars(sc); g.unsc = initUnsc(); startGame(g);
   } else if (el.dataset.act === 'resume') {
     const g = loadSave(); if (g) startGame(g);
   } else if (el.dataset.act === 'home' && st) {
@@ -743,6 +837,42 @@ document.addEventListener('click', (e) => {
     if (action === 'cut' && el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to confirm'; return; }
     if (action === 'leave' && el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to leave'; return; }
     runAction(action as DiploAction, target);
+  } else if (el.dataset.war && st) {
+    const [action, arg] = el.dataset.war.split(':');
+    if (action === 'declare') {
+      if (el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to declare war'; return; }
+      const { war, joined } = declareWar(sc, st, st.player, arg);
+      // The rest of the world reacts to aggression (MODEL).
+      for (const c of aggressionReaction(sc, st, st.player, arg)) shiftRelation(st, st.player, c, -6);
+      shiftRelation(st, st.player, arg, -40);
+      st.nations[st.player].approval = Math.min(98, st.nations[st.player].approval + 6);
+      const text = `You declared war on ${sc.countries[arg]?.name}.${joined.length ? ` ${joined.slice(0, 5).map((j) => sc.countries[j]?.name).join(', ')}${joined.length > 5 ? ` and ${joined.length - 5} more` : ''} join the war in its defence.` : ''}`;
+      st.news.unshift({ date: st.date, text, tone: 'bad' }); toast(text);
+      void war;
+    } else if (action === 'peace') {
+      const r = answerPeace(sc, st, Number(arg));
+      st.news.unshift({ date: st.date, text: r.text, tone: r.ok ? 'good' : 'bad' }); toast(r.text);
+    }
+    save(); recolor(); paintWar(); renderSheet();
+  } else if (el.dataset.unvote && st) {
+    const [id, v] = el.dataset.unvote.split(':');
+    st.unsc.playerVotes[Number(id)] = v as Vote; save(); renderSheet();
+  } else if (el.dataset.act === 'undraft' && st) {
+    const kind = ($('unkind') as unknown as HTMLSelectElement).value as DraftKind;
+    const tv = ($('untarget') as unknown as HTMLSelectElement).value;
+    const war = tv.startsWith('war:') ? st.war.wars.find((w) => w.id === Number(tv.slice(4))) : undefined;
+    const target = war ? (kind === 'ceasefire' ? war.attackers[0] : war.attackers[0]) : tv;
+    const members = councilMembers(sc, st.date);
+    let sponsor = st.player;
+    if (!members.includes(st.player)) {
+      const friend = members.filter((m) => m !== st!.player).sort((a, b) => relation(sc, st!, st!.player, b) - relation(sc, st!, st!.player, a))[0];
+      const ok = friend && Math.random() < Math.max(0, Math.min(0.9, (relation(sc, st, st.player, friend) - 10) / 50));
+      if (!ok) { const text = `${sc.countries[friend]?.name || 'No council member'} declined to table your draft.`; toast(text); st.news.unshift({ date: st.date, text, tone: 'bad' }); save(); renderSheet(); return; }
+      sponsor = friend;
+    }
+    const d = tableDraft(sc, st, kind, target, sponsor, war?.id);
+    const text = `${sponsor === st.player ? 'You tabled' : `${sc.countries[sponsor]?.name} tabled`} a draft resolution: ${d.title}.`;
+    st.news.unshift({ date: st.date, text }); toast(text); save(); renderSheet();
   } else if (el.dataset.offer && st) {
     const [from, ans] = el.dataset.offer.split(':');
     const r = answerOffer(sc, st, from, ans === 'yes');

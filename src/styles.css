@@ -239,3 +239,24 @@ select { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px soli
 #legend select { font-size: 12px; padding: 4px 6px; margin-bottom: 4px; max-width: 220px; }
 #legend .lnote { max-width: 220px; margin-top: 4px; }
 .tabs button { padding-left: 2px; padding-right: 2px; font-size: 12px; }
+
+/* ---------- Military and UN ---------- */
+.tabs { overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { flex: 0 0 auto; padding-left: 9px; padding-right: 9px; }
+.sides { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 13px; }
+.sides img { width: 18px; height: 12px; border-radius: 2px; object-fit: cover; vertical-align: -1px; margin-right: 3px; }
+.ledger small { display: inline; font-size: 11px; margin-left: 4px; }
+.members { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.member { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 6px; align-items: center; text-align: left; border: 1px solid var(--line); background: none; border-radius: 9px; padding: 6px 8px; font-size: 12.5px; }
+.member img { width: 20px; height: 13px; border-radius: 2px; object-fit: cover; }
+.member span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.member i { font-style: normal; grid-column: 2 / -1; justify-self: start; }
+.member.me { border-color: var(--accent); }
+.draft { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.votes { display: flex; flex-wrap: wrap; gap: 4px; }
+.vote { padding: 2px; border-radius: 4px; }
+.vote img { width: 20px; height: 13px; object-fit: cover; display: block; border-radius: 2px; }
+.vote.yes { background: var(--good); } .vote.no { background: var(--bad); } .vote.abstain { background: var(--line); }
+.tag.war { background: var(--bad); color: #fff; }
+#unkind, #untarget { max-width: 100%; min-width: 0; flex: 1 1 140px; }

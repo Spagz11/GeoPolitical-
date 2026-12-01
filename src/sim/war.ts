@@ -1,0 +1,241 @@
+// Wars: fronts that move region by region, air and naval campaigns, casualties, equipment losses,
+// war-weariness, alliances joining in, and peace.
+//
+// Starting facts: the wars in progress on 1 Oct 2026 and the area each side held (DeepStateMap
+// for Ukraine, see regions.json). Everything that happens in a war after that is the game's model
+// (MODEL): combat strength formulas, how fast fronts move, casualty rates and when sides give up.
+import type { Scenario } from '../data';
+import type { GameState, Nation } from './model';
+import { relation, membersOf, type DiploState } from './diplomacy';
+
+export interface War {
+  id: number;
+  name: string;
+  attackers: string[];
+  defenders: string[];
+  start: string;
+  origin: 'data' | 'game';
+  casualties: Record<string, number>; // killed and wounded, thousands
+  exhaustion: Record<string, number>; // 0–100
+  ended?: string;
+  outcome?: string;
+}
+export interface RegionControl { by: string; share: number }
+export interface WarState {
+  wars: War[];
+  nextId: number;
+  /** Who holds each region where it differs from the recognised country, by region index. */
+  ctl: Record<number, RegionControl>;
+  /** Month index until which a ceasefire holds between two countries, keyed 'A|B'. */
+  truces: Record<string, number>;
+}
+type St = GameState & { diplo: DiploState; war: WarState };
+
+const regionsOf = new Map<string, number[]>();
+function countryRegions(sc: Scenario, code: string) {
+  if (!regionsOf.size) sc.regions.forEach((r, i) => { const a = regionsOf.get(r.country) || []; a.push(i); regionsOf.set(r.country, a); });
+  return regionsOf.get(code) || [];
+}
+const heldBy = (sc: Scenario, st: St, i: number) => { const c = st.war.ctl[i]; return c && c.share >= 0.5 ? c.by : sc.regions[i].country; };
+
+// ---- Strength (MODEL) ----------------------------------------------------------------------------
+export function landPower(n: Nation) {
+  const f = n.forces;
+  return (n.active / 1000) * (0.5 + n.readiness / 200) + (f.tanks || 0) * 0.08 + (f.helicopters || 0) * 0.15 + (f.aircraft || 0) * 0.2;
+}
+export function airNavalPower(n: Nation) {
+  const f = n.forces;
+  return (f.aircraft || 0) + (f.helicopters || 0) * 0.2 + (f.carriers || 0) * 60 + (f.cruisers || 0) * 8 + (f.destroyers || 0) * 6
+    + (f.frigates || 0) * 4 + (f.corvettes || 0) * 1.5 + (f.nuclearSubs || 0) * 8 + (f.subs || 0) * 3 + (f.amphibious || 0) * 2;
+}
+
+export function initWars(sc: Scenario): WarState {
+  const ctl: Record<number, RegionControl> = {};
+  sc.regions.forEach((r, i) => { if (r.occupied) ctl[i] = { ...r.occupied }; });
+  const wars: War[] = [];
+  for (const h of sc.diplomacy.hostilities.filter((x) => x.level === 'war')) {
+    const w = wars.find((x) => x.defenders.includes(h.b) || x.attackers.includes(h.a));
+    if (w) { if (!w.attackers.includes(h.a)) w.attackers.push(h.a); if (!w.defenders.includes(h.b)) w.defenders.push(h.b); continue; }
+    wars.push({ id: wars.length + 1, name: '', attackers: [h.a], defenders: [h.b], start: 'before 1 Oct 2026', origin: 'data', casualties: {}, exhaustion: {} });
+  }
+  for (const w of wars) {
+    w.name = warName(sc, w);
+    for (const c of [...w.attackers, ...w.defenders]) w.exhaustion[c] = 35; // MODEL: wars already years or months old
+  }
+  return { wars, nextId: wars.length + 1, ctl, truces: {} };
+}
+function warName(sc: Scenario, w: War) {
+  const n = (c: string) => sc.countries[c]?.name || c;
+  return `${w.attackers.map(n).join(' & ')} – ${w.defenders.map(n).join(' & ')} war`;
+}
+export const activeWars = (st: St) => st.war.wars.filter((w) => !w.ended);
+export const warsOf = (st: St, c: string) => activeWars(st).filter((w) => w.attackers.includes(c) || w.defenders.includes(c));
+export const atWar = (st: St, a: string, b: string) => activeWars(st).some((w) => (w.attackers.includes(a) && w.defenders.includes(b)) || (w.attackers.includes(b) && w.defenders.includes(a)));
+export const enemiesOf = (st: St, c: string) => { const s = new Set<string>(); for (const w of warsOf(st, c)) for (const e of w.attackers.includes(c) ? w.defenders : w.attackers) s.add(e); return [...s]; };
+
+/** Regions of `y` on the front with `x` (partly held by x, or bordering territory x holds). */
+function frontier(sc: Scenario, st: St, x: string, y: string) {
+  const out: number[] = [];
+  for (const i of countryRegions(sc, y)) {
+    const c = st.war.ctl[i];
+    if (c && c.by === x && c.share > 0 && c.share < 1) { out.push(i); continue; }
+    if (heldBy(sc, st, i) === y && sc.regions[i].neighbors.some((j) => heldBy(sc, st, j) === x)) out.push(i);
+  }
+  return out;
+}
+export const hasLandFront = (sc: Scenario, st: St, x: string, y: string) => frontier(sc, st, x, y).length > 0 || frontier(sc, st, y, x).length > 0;
+
+/** Area of `y`'s recognised territory held by others, km², and the share of its area. */
+export function occupiedArea(sc: Scenario, st: St, y: string) {
+  let a = 0, tot = 0;
+  for (const i of countryRegions(sc, y)) { tot += sc.regions[i].areaKm2; const c = st.war.ctl[i]; if (c && c.by !== y) a += c.share * sc.regions[i].areaKm2; }
+  return { km2: a, share: tot ? a / tot : 0 };
+}
+
+// ---- Declaring war and peace -----------------------------------------------------------------------
+export function declareWar(sc: Scenario, st: St, attacker: string, target: string): { war: War; joined: string[] } {
+  const existing = activeWars(st).find((w) => (w.attackers.includes(attacker) && w.defenders.includes(target)));
+  if (existing) return { war: existing, joined: [] };
+  const w: War = { id: st.war.nextId++, name: '', attackers: [attacker], defenders: [target], start: st.date, origin: 'game', casualties: {}, exhaustion: { [attacker]: 0, [target]: 0 } };
+  // Defensive commitments (MODEL): mutual-defence alliances and treaties bring in the target's allies.
+  const joined: string[] = [];
+  for (const o of sc.diplomacy.organisations.filter((x) => x.kind === 'defence' && ['NATO', 'CSTO', 'AES'].includes(x.id))) {
+    const m = membersOf(st, o.id);
+    if (m.includes(target) && !m.includes(attacker)) for (const a of m) if (a !== target && st.nations[a] && !w.defenders.includes(a)) { w.defenders.push(a); joined.push(a); }
+  }
+  for (const t of sc.diplomacy.treaties.filter((x) => x.weight >= 20)) {
+    const ally = t.a === target ? t.b : t.b === target ? t.a : null;
+    if (ally && ally !== attacker && st.nations[ally] && !w.defenders.includes(ally) && Math.random() < 0.75) { w.defenders.push(ally); joined.push(ally); }
+  }
+  for (const c of w.defenders) w.exhaustion[c] ??= 0;
+  w.name = warName(sc, w);
+  st.war.wars.push(w);
+  return { war: w, joined };
+}
+
+/** MODEL: will `c` accept peace in war `w` now? */
+export function acceptsPeace(sc: Scenario, st: St, w: War, c: string) {
+  const mine = w.exhaustion[c] || 0;
+  const side = w.attackers.includes(c) ? w.attackers : w.defenders;
+  const other = side === w.attackers ? w.defenders : w.attackers;
+  const theirs = Math.max(...other.map((o) => w.exhaustion[o] || 0));
+  const p = Math.max(0.03, Math.min(0.95, (mine - theirs * 0.6) / 60 + (mine > 70 ? 0.3 : 0)));
+  return Math.random() < p;
+}
+export function makePeace(st: St, w: War, outcome: string) {
+  w.ended = st.date;
+  w.outcome = outcome;
+  // MODEL: a ceasefire holds for at least three years between the parties.
+  for (const a of w.attackers) for (const d of w.defenders) st.war.truces[a < d ? `${a}|${d}` : `${d}|${a}`] = st.months + 36;
+}
+
+// ---- Monthly step ----------------------------------------------------------------------------------
+export interface WarNews { text: string; tone?: 'good' | 'bad'; involves: string[] }
+export function stepWars(sc: Scenario, st: St): WarNews[] {
+  const news: WarNews[] = [];
+  const fronts = new Map<string, number>(); // how many enemies each country is fighting
+  for (const w of activeWars(st)) for (const c of [...w.attackers, ...w.defenders]) fronts.set(c, (fronts.get(c) || 0) + (w.attackers.includes(c) ? w.defenders.length : w.attackers.length));
+  const warLevel: Record<string, number> = {};
+  for (const w of activeWars(st)) {
+    for (const x of w.attackers) for (const y of w.defenders) {
+      const nx = st.nations[x], ny = st.nations[y];
+      if (!nx || !ny) continue;
+      const fx = fronts.get(x) || 1, fy = fronts.get(y) || 1;
+      if (hasLandFront(sc, st, x, y)) {
+        const px = landPower(nx) / fx * (1 - (w.exhaustion[x] || 0) / 250);
+        const py = (landPower(ny) / fy) * 1.25 * (1 - (w.exhaustion[y] || 0) / 250);
+        const r = px / Math.max(1, py);
+        // Area that changes hands this month, km² (MODEL: about 400 km² at a 1.7:1 advantage).
+        const area = Math.max(-500, Math.min(800, (r - 1) * 0.05 * 10000));
+        moveFront(sc, st, x, y, area);
+        // Casualties, thousands per month: attackers lose more; both scale with force size.
+        const cx = (nx.active / fx) * 0.024 * 1.5 / Math.sqrt(Math.max(0.3, r)) / 1000;
+        const cy = (ny.active / fy) * 0.024 * Math.sqrt(Math.max(0.3, r)) / 1000;
+        hurt(w, nx, cx); hurt(w, ny, cy);
+      } else {
+        // Air and naval war: strikes damage the weaker side's economy and forces.
+        const ax = airNavalPower(nx) / fx, ay = airNavalPower(ny) / fy;
+        const r = ax / Math.max(1, ay);
+        warLevel[y] = (warLevel[y] || 0) - Math.min(0.4, 0.12 * Math.min(3, r));
+        warLevel[x] = (warLevel[x] || 0) - Math.min(0.4, 0.12 * Math.min(3, 1 / Math.max(0.2, r)));
+        for (const k of ['aircraft', 'destroyers', 'frigates', 'corvettes'] as const) {
+          if (ny.forces[k]) ny.forces[k]! *= 1 - Math.min(0.02, 0.006 * r);
+          if (nx.forces[k]) nx.forces[k]! *= 1 - Math.min(0.02, 0.006 / Math.max(0.2, r));
+        }
+        hurt(w, ny, (ny.active / fy) * 0.0015 * Math.min(3, r) / 1000);
+        hurt(w, nx, (nx.active / fx) * 0.0004 / 1000);
+      }
+    }
+    // War-weariness grows every month of war (MODEL).
+    for (const c of [...w.attackers, ...w.defenders]) {
+      const n = st.nations[c];
+      if (!n) continue;
+      const occ = occupiedArea(sc, st, c).share;
+      w.exhaustion[c] = Math.min(100, (w.exhaustion[c] || 0) + 0.8 + occ * 4 + ((w.casualties[c] || 0) / Math.max(1, n.population * 1000)) * 0.5);
+      n.stability -= 0.15;
+    }
+  }
+  // Economic level effect of war (MODEL): occupied land and fighting cut output.
+  for (const n of Object.values(st.nations)) {
+    const inWar = warsOf(st, n.code).length > 0;
+    const occ = occupiedArea(sc, st, n.code).share;
+    const target = (inWar ? -0.6 : 0) - occ * 40 * (inWar ? 1 : 0.2) + (warLevel[n.code] || 0) * 6;
+    const next = n.levels.war + (target - n.levels.war) * 0.12;
+    n.gdp *= (1 + next / 100) / (1 + n.levels.war / 100);
+    n.levels.war = next;
+  }
+  // Peace between AI countries when one side is worn out (the player decides for themselves).
+  for (const w of activeWars(st)) {
+    if ([...w.attackers, ...w.defenders].includes(st.player)) continue;
+    const ax = Math.max(...w.attackers.map((c) => w.exhaustion[c] || 0)), dx = Math.max(...w.defenders.map((c) => w.exhaustion[c] || 0));
+    if ((ax > 80 || dx > 80) && Math.random() < 0.08) {
+      makePeace(st, w, ax > dx ? 'The attackers gave up; front lines froze.' : 'Ceasefire on the current front lines.');
+      news.push({ text: `Ceasefire in the ${w.name}.`, involves: [...w.attackers, ...w.defenders] });
+    }
+  }
+  return news;
+}
+function hurt(w: War, n: Nation, thousands: number) {
+  w.casualties[n.code] = (w.casualties[n.code] || 0) + thousands;
+  n.active = Math.max(0, n.active - thousands * 1000 * 0.35); // MODEL: about a third do not return
+  if (n.forces.tanks) n.forces.tanks *= 1 - Math.min(0.03, thousands / Math.max(1, n.active / 1000) * 0.8);
+}
+
+/** Shift `area` km² of y's land to x (negative: y takes land back). */
+function moveFront(sc: Scenario, st: St, x: string, y: string, area: number) {
+  if (Math.abs(area) < 1) return;
+  if (area > 0) {
+    const fr = frontier(sc, st, x, y);
+    if (!fr.length) return;
+    // Partly held regions first, then fresh ones.
+    const weight = (i: number) => (st.war.ctl[i]?.by === x ? 3 : 1);
+    const tot = fr.reduce((s, i) => s + weight(i), 0);
+    for (const i of fr) {
+      const r = sc.regions[i], c = st.war.ctl[i];
+      const gained = (area * weight(i)) / tot / Math.max(50, r.areaKm2);
+      if (!c || c.by !== x) {
+        if (c && c.by !== x && c.by !== y) continue; // held by a third party
+        st.war.ctl[i] = { by: x, share: Math.min(1, gained) };
+      } else c.share = Math.min(1, c.share + gained);
+    }
+  } else {
+    const back: number[] = [];
+    for (const i of countryRegions(sc, y)) { const c = st.war.ctl[i]; if (c && c.by === x && c.share > 0) back.push(i); }
+    if (!back.length) return;
+    for (const i of back) {
+      const c = st.war.ctl[i]!;
+      c.share = Math.max(0, c.share + area / back.length / Math.max(50, sc.regions[i].areaKm2));
+      if (c.share <= 0.001) delete st.war.ctl[i];
+    }
+  }
+}
+
+/** Countries most likely to vote or act against an aggressor (MODEL). */
+export function aggressionReaction(sc: Scenario, st: St, attacker: string, target: string) {
+  const out: string[] = [];
+  for (const c of Object.keys(st.nations)) {
+    if (c === attacker || c === target) continue;
+    if (relation(sc, st, c, target) > relation(sc, st, c, attacker) + 20) out.push(c);
+  }
+  return out;
+}

@@ -4,8 +4,11 @@
 // Starting values come from the scenario data (IMF, World Bank, SIPRI, IISS, UN Comtrade,
 // S&P/Moody's/Fitch, central banks, Energy Institute). How the world then reacts is the game's
 // model: every such assumption is marked `MODEL` in comments and labelled "game model" in the UI.
-import type { Country, Scenario } from '../data';
+import type { Country, Scenario, ForceKey } from '../data';
+import { FORCE_KEYS } from '../data';
 import type { DiploState } from './diplomacy';
+import type { WarState } from './war';
+import type { UnscState } from './unsc';
 
 // ---- Budget ----------------------------------------------------------------------------------
 export const BUDGET_KEYS = ['defense', 'welfare', 'health', 'education', 'infrastructure', 'administration'] as const;
@@ -66,13 +69,16 @@ export interface Nation {
   ratingOutlook: string | null;
   lastReview: number; // months since start when the rating last moved
   // Level effects on GDP from outside shocks, in % (MODEL)
-  levels: { trade: number; oil: number };
+  levels: { trade: number; oil: number; war: number };
+  /** Equipment counts (IISS via Wikipedia; game changes them through losses and procurement). */
+  forces: Partial<Record<ForceKey, number>>;
   base: {
     revenuePct: number; taxes: Record<TaxKey, number>; budget: Budget; growth: number; growthNext: number; inflation: number; inflationNext: number;
     unemployment: number | null; deficitPct: number; interestRate: number; policyRate: number; ratingIdx: number; modelScore: number; debtPct: number;
+    forces: Partial<Record<ForceKey, number>>; equipment: number;
   };
   // Where each starting value came from: 'data' or 'estimate'
-  provenance: Partial<Record<TaxKey | BudgetKey | 'policyRate' | 'mix', 'data' | 'estimate'>>;
+  provenance: Partial<Record<TaxKey | BudgetKey | 'policyRate' | 'mix' | 'forces', 'data' | 'estimate'>>;
   // Politics (MODEL: no comparable published series exists for every country)
   approval: number;
   stability: number;
@@ -89,7 +95,7 @@ export interface Nation {
 export interface SanctionState { by: string; target: string; level: 'comprehensive' | 'broad' | 'partial'; since: string; player?: boolean }
 
 export interface GameState {
-  version: 3;
+  version: 4;
   date: string; // ISO yyyy-mm-dd
   player: string;
   nations: Record<string, Nation>;
@@ -105,6 +111,8 @@ export interface GameState {
   /** Lasting changes to a flow from diplomacy (trade deals, blocs, retaliation), keyed 'A>B'. */
   flowMods: Record<string, number>;
   diplo: DiploState;
+  war: WarState;
+  unsc: UnscState;
 }
 
 const num = (c: Country, k: keyof Country['stats']) => c.stats[k]?.v;
@@ -203,6 +211,10 @@ export function createNation(c: Country, sc: Scenario): Nation | null {
 
   const active = num(c, 'activeTroops') ?? 0;
   const milexBn = num(c, 'milex') ?? (gdp * defense) / 100;
+  const eq = sc.military.equipment[c.code];
+  const forces: Partial<Record<ForceKey, number>> = {};
+  if (eq) { for (const k of FORCE_KEYS) if (eq[k] !== undefined) forces[k] = eq[k]; prov.forces = 'data'; }
+  else { forces.tanks = Math.round(active / 500); forces.aircraft = Math.round(active / 2500); forces.helicopters = Math.round(active / 5000); prov.forces = 'estimate'; } // MODEL
   const effRate = debtPct > 1 ? (interestPct / debtPct) * 100 : 3;
   return {
     code: c.code,
@@ -221,10 +233,12 @@ export function createNation(c: Country, sc: Scenario): Nation | null {
     ratingAgency: rated ? rated.agency : 'model',
     ratingOutlook: rated ? rated.outlook : null,
     lastReview: 0,
-    levels: { trade: 0, oil: 0 },
+    levels: { trade: 0, oil: 0, war: 0 },
+    forces,
     base: {
       revenuePct: revenue, taxes: { ...taxes }, budget: { ...budget }, growth, growthNext: num(c, 'growthNext') ?? growth, inflation, inflationNext: num(c, 'inflationNext') ?? inflation,
       unemployment: num(c, 'unemployment') ?? null, deficitPct: expenditure - revenue, interestRate: effRate, policyRate, ratingIdx, modelScore, debtPct,
+      forces: { ...forces }, equipment: milexBn * 6,
     },
     provenance: prov,
     approval: 50,
@@ -255,7 +269,7 @@ export function newGame(sc: Scenario, player: string): GameState {
   }
   const ecb = sc.economy.euroArea.find((x) => sc.economy.policyRate[x]);
   return {
-    version: 3,
+    version: 4,
     date: sc.start,
     player,
     nations,
@@ -267,6 +281,8 @@ export function newGame(sc: Scenario, player: string): GameState {
     trade: {},
     flowMods: {},
     diplo: undefined as unknown as DiploState, // set by initDiplomacy() in main
+    war: undefined as unknown as WarState, // set by initWars() in main
+    unsc: undefined as unknown as UnscState, // set by initUnsc() in main
     news: [{ date: sc.start, text: `${leader ? leader + ' leads ' : 'You lead '}${p.name}. The IMF expects the world economy to grow ${worldGrowth(nations).toFixed(1)}% this year. Brent crude is $${pol.oil.brent.toFixed(2)} a barrel with the Strait of Hormuz closed.` }],
   };
 }
@@ -296,10 +312,13 @@ export const marketYield = (n: Nation) => Math.max(0.2, n.policyRate) + SPREAD[n
 /** MODEL: yearly cost of one active service member, scaled to the country's income level. */
 export const costPerSoldier = (n: Nation) => Math.max(4000, gdpPerCapita(n) * 1.1);
 export const personnelBn = (n: Nation) => (n.active * costPerSoldier(n)) / 1e9;
-/** MODEL: a single comparable military power figure. */
+/** MODEL: a single comparable military power figure from troops, equipment and readiness. */
 export function militaryPower(n: Nation) {
-  const tech = Math.log10(Math.max(1000, gdpPerCapita(n))) - 2;
-  return Math.round(Math.pow(n.equipment + 1, 0.6) * Math.pow(n.active / 1000 + 1, 0.4) * tech * (0.5 + n.readiness / 200) * 10);
+  const f = n.forces;
+  const land = (n.active / 1000) * (0.5 + n.readiness / 200) + (f.tanks || 0) * 0.08 + (f.helicopters || 0) * 0.15;
+  const air = (f.aircraft || 0) * 1;
+  const sea = (f.carriers || 0) * 60 + (f.cruisers || 0) * 8 + (f.destroyers || 0) * 6 + (f.frigates || 0) * 4 + (f.corvettes || 0) * 1.5 + (f.nuclearSubs || 0) * 8 + (f.subs || 0) * 3 + (f.amphibious || 0) * 2;
+  return Math.round(land + air * 0.8 + sea * 0.6);
 }
 export function worldGrowth(nations: Record<string, Nation>) {
   let g = 0, w = 0;
@@ -490,6 +509,9 @@ function stepNation(sc: Scenario, st: GameState, n: Nation, isPlayer: boolean, t
   n.active = Math.max(0, n.active + step);
   const procurement = Math.max(0, defenseBn(n) - personnelBn(n)) / 12;
   n.equipment = n.equipment * (1 - 0.06 / 12) + procurement * 0.8;
+  // Equipment counts drift towards what the procurement budget can sustain (MODEL).
+  const funded = n.equipment / Math.max(0.01, b.equipment);
+  for (const k of Object.keys(b.forces) as ForceKey[]) n.forces[k] = (n.forces[k] || 0) + ((b.forces[k] || 0) * funded - (n.forces[k] || 0)) * 0.01;
   const payGap = defenseBn(n) / Math.max(0.01, personnelBn(n) * 1.6);
   n.readiness += (Math.max(5, Math.min(100, 45 + payGap * 30)) - n.readiness) * 0.1;
 

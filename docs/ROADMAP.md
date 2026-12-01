@@ -22,13 +22,15 @@ seeded from real, sourced data, with modelled values labelled as such.
 - Relations between every pair of countries from UN voting (2025), membership, sanctions, hostilities, trade.
 - Actions: state visits, aid, trade deals, condemnation, sanctions, cutting/restoring relations, joining/leaving organisations.
 - AI reactions: tariff retaliation, counter-sanctions, allies taking sides, trade-deal proposals.
-- Still to add: AI governments pursuing their own goals with each other (alliances shifting without the player), recognition of states (Taiwan, Kosovo, Palestine), UN votes and Security Council vetoes, embassies and summits as events, per-partner tariffs set by the player.
+- AI governments pursuing their own goals and UN Security Council votes and vetoes were added in 0.5.
+- Still to add: recognition of states (Taiwan, Kosovo, Palestine), General Assembly votes, embassies and summits as events, per-partner tariffs set by the player.
 
-## 0.5 — Armed forces in depth
-- Equipment by type (tanks, artillery, combat aircraft, ships, submarines, air defence, drones) from the IISS Military Balance and SIPRI arms transfers.
-- Nuclear arsenals (FAS / SIPRI Yearbook).
-- Bases at home and abroad; deployments; arms sales.
-- War: mobilisation, fronts along real terrain, supply, casualties, occupation, peace deals.
+## 0.5 — Armed forces in depth (done)
+- Equipment by type (tanks, armoured vehicles, artillery, aircraft, helicopters, ships, submarines) from the IISS Military Balance as tabulated on Wikipedia; nuclear warheads from the SIPRI Yearbook 2026.
+- Wars fought province by province (Natural Earth admin-1) from the real front on 1 Oct 2026: moving fronts, casualties, war-weariness, alliances joining in defence, peace on current lines, truces.
+- AI governments with their own goals: arming when threatened, mobilising, budget repair, trade deals, sanctions, wars against weaker hostile neighbours, peace when exhausted, BRICS expansion, scheduled real changes.
+- UN Security Council: real members and terms, rotating presidency, drafts, votes and P5 vetoes, yearly elections.
+- Still to add: bases and deployments abroad, arms sales (SIPRI transfers), supply and terrain, naval blockades, nuclear use and deterrence, General Assembly votes.
 
 ## 0.6 — Domestic politics
 - Real parties, parliament seat counts and scheduled election dates.
