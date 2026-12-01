@@ -1,0 +1,30 @@
+# GeoPolitical — notes for contributors and AI assistants
+
+A real-world grand strategy simulation on a 3D globe. Scenario start: 1 October 2026.
+The owner is building this to become a detailed, in-depth game; early playtests may be simpler.
+
+## Rules from the owner
+- Real data only: real borders, leaders, economies and military figures, each with its source and year.
+  Never invent a figure and present it as data. Values the game models must be labelled "game model" in the UI.
+- Start fresh: do not reuse code or data from the owner's separate `chronoglobe-` project.
+- Clean, minimal look (light and dark themes), phone first (owner plays on iPhone 16 Pro Max).
+- The end goal is depth; see docs/ROADMAP.md.
+
+## Layout
+- `index.html`, `src/` — the app (Vite + TypeScript + three.js, no framework).
+  - `src/globe.ts` — globe rendering, labels, touch controls, picking. Country colours go through a palette texture (one texel per map unit).
+  - `src/sim/model.ts` — the simulation. Pure data in, data out; no DOM.
+  - `src/main.ts` — UI, game loop, saving (localStorage key `geopolitical.save.v1`).
+  - `src/data.ts` — scenario types and loader.
+- `scripts/` — data pipeline (see README). Outputs are committed in `public/data/` and `public/flags/`.
+- `data-overrides/leaders-2026-10.json` — leaders checked by hand against news reports (with source links). Wikidata is the fallback.
+- `.github/workflows/deploy.yml` — GitHub Pages deploy on push to `main`.
+
+## Gotchas
+- Node's built-in fetch ignores HTTPS_PROXY: run data scripts with `NODE_USE_ENV_PROXY=1`.
+- Wikimedia thumbnails (thumb.wikimedia.org) may be blocked; flags are downloaded as SVG from upload.wikimedia.org and rendered to PNG with Playwright (`NODE_PATH=$(npm root -g)`).
+- three.js colour management is switched off on purpose so CSS colours appear unchanged on the globe.
+- Natural Earth abbreviates some names; `merge-countries.mjs` picks the shortest unabbreviated name.
+
+## Check before committing
+`npm run build` (type-checks, then builds).

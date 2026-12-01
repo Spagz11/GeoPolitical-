@@ -1,0 +1,15 @@
+{
+  "name": "GeoPolitical",
+  "short_name": "GeoPolitical",
+  "description": "A grand strategy simulation of the real world, starting October 2026.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#dfe8ee",
+  "theme_color": "#dfe8ee",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

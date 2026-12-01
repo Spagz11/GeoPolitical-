@@ -1,0 +1,43 @@
+# Roadmap
+
+The goal is a detailed, in-depth simulation of the real world. Version 0.1 is the foundation: the
+globe, the data pipeline and a monthly national model. Each milestone below adds a system, always
+seeded from real, sourced data, with modelled values labelled as such.
+
+## 0.2 — Who controls what
+- Areas of military control on 1 Oct 2026 (Russian-occupied Ukraine, Sudan's RSF areas, Myanmar, the Sahel, Gaza/West Bank, Kashmir lines), drawn over recognised borders.
+- Active conflicts as of the start date, with sides and intensity.
+- Disputed territories (Western Sahara, Kashmir) assigned to their administering powers.
+
+## 0.3 — Real budgets and economies
+- Per-country spending breakdowns from IMF/OECD COFOG instead of the generic split.
+- Tax types (income, corporate, VAT, tariffs) with their real rates.
+- Trade partners and flows (UN Comtrade / IMF DOTS), sanctions and tariffs that change them.
+- Credit ratings, bond yields and default risk; central bank policy rates and currencies.
+- Energy: oil, gas and electricity production and dependence.
+
+## 0.4 — Diplomacy
+- Real alliances and blocs: NATO, EU, CSTO, SCO, BRICS, AU, ASEAN, GCC, AUKUS, Quad.
+- Relations between every pair of countries, seeded from alliances, UN voting alignment and treaties.
+- Actions: treaties, trade deals, aid, sanctions, embassies, recognition, UN votes.
+- AI governments with goals drawn from each country's real priorities.
+
+## 0.5 — Armed forces in depth
+- Equipment by type (tanks, artillery, combat aircraft, ships, submarines, air defence, drones) from the IISS Military Balance and SIPRI arms transfers.
+- Nuclear arsenals (FAS / SIPRI Yearbook).
+- Bases at home and abroad; deployments; arms sales.
+- War: mobilisation, fronts along real terrain, supply, casualties, occupation, peace deals.
+
+## 0.6 — Domestic politics
+- Real parties, parliament seat counts and scheduled election dates.
+- Elections, coalitions, leadership challenges, protests, coups.
+- Leader traits and term limits; succession.
+
+## 0.7 — Regions
+- First-level regions (states, provinces) from Natural Earth admin-1, with population and output, so wars, unrest and secession happen region by region.
+
+## Later — Eras
+- Additional start dates (for example 1914, 1939, 1962, 1991, 2001), each with period borders, leaders and economies from historical datasets (CShapes 2.0, Maddison Project, Correlates of War).
+
+## Platform
+- Offline play (service worker), cloud saves across devices, and optionally an App Store build with Capacitor.

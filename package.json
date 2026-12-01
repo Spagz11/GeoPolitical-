@@ -1,0 +1,26 @@
+{
+  "name": "geopolitical",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "data:geo": "node scripts/build-geometry.mjs",
+    "data:stats": "node scripts/fetch-stats.mjs",
+    "data:leaders": "node scripts/fetch-leaders.mjs",
+    "data:merge": "node scripts/merge-countries.mjs",
+    "data": "npm run data:geo && npm run data:stats && npm run data:leaders && npm run data:merge"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "earcut": "^3.0.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "xlsx": "^0.18.5"
+  }
+}

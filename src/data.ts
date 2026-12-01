@@ -1,0 +1,107 @@
+// Loads the static scenario data produced by scripts/ (see README "Data pipeline").
+
+export interface Stat { v: number; y: number; s: string }
+export type StatKey =
+  | 'gdp' | 'gdpNext' | 'growth' | 'growthNext' | 'gdpPerCapita' | 'gdpPpp' | 'inflation' | 'inflationNext'
+  | 'population' | 'unemployment' | 'debt' | 'balance' | 'currentAccount' | 'revenue' | 'expenditure' | 'interest'
+  | 'areaKm2' | 'lifeExpectancy' | 'urbanPct' | 'gini' | 'internetPct' | 'exportsPct' | 'importsPct' | 'populationWb'
+  | 'literacyPct' | 'electricityPct' | 'resourceRentsPct'
+  | 'milex' | 'milexGdp' | 'milexGov' | 'activeTroops' | 'reserveTroops' | 'paramilitary';
+
+export interface Leader { name: string; since: string | null; parties?: string[]; note?: string }
+
+export interface Country {
+  code: string;
+  name: string;
+  officialName: string;
+  status: 'sovereign' | 'partially-recognised' | 'unrecognised' | 'disputed' | 'antarctica';
+  units: string[];
+  neighbors: string[];
+  areaKm2: number;
+  capital: string | null;
+  capitalLonLat: [number, number] | null;
+  currency: string | null;
+  currencyCode: string | null;
+  government: string[];
+  headOfStateOffice: string | null;
+  headOfGovernmentOffice: string | null;
+  headOfState: Leader | null;
+  headOfGovernment: Leader | null;
+  leaderSource: 'wikidata' | 'checked' | null;
+  leaderSourceUrl?: string;
+  flag: string | null;
+  playable: boolean;
+  stats: Partial<Record<StatKey, Stat>>;
+}
+
+export interface Unit {
+  id: string;
+  name: string;
+  longName: string;
+  country: string;
+  status: string;
+  areaKm2: number;
+  bbox: [number, number, number, number];
+  label: [number, number];
+  layer: number;
+  neighbors: string[];
+}
+
+export interface GlobeGeometry {
+  ringCoords: Float32Array; // lon,lat pairs
+  ringTable: Uint32Array; // start, count, unit, isHole
+  meshPos: Float32Array; // lon,lat pairs
+  meshUnit: Uint16Array;
+  meshIdx: Uint32Array;
+}
+
+export interface Scenario {
+  start: string;
+  name: string;
+  sources: Record<string, string>;
+  countries: Record<string, Country>;
+  units: Unit[];
+  geo: GlobeGeometry;
+}
+
+const base = import.meta.env.BASE_URL;
+
+export async function loadScenario(onProgress?: (p: number) => void): Promise<Scenario> {
+  let done = 0;
+  const tick = () => onProgress?.(++done / 3);
+  const [countriesJson, units, bin] = await Promise.all([
+    fetch(base + 'data/countries.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/units.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/globe.bin').then((r) => r.arrayBuffer()).finally(tick),
+  ]);
+  return {
+    start: countriesJson.scenario.start,
+    name: countriesJson.scenario.name,
+    sources: countriesJson.sources,
+    countries: countriesJson.countries,
+    units,
+    geo: parseGlobe(bin),
+  };
+}
+
+function parseGlobe(buf: ArrayBuffer): GlobeGeometry {
+  const h = new Uint32Array(buf, 0, 8);
+  if (h[0] !== 0x31454f47) throw new Error('globe.bin: bad header');
+  const [, nRingPts, nRings, nVerts, nIdx] = h;
+  let o = 32;
+  const ringCoords = new Float32Array(buf, o, nRingPts * 2); o += nRingPts * 8;
+  const ringTable = new Uint32Array(buf, o, nRings * 4); o += nRings * 16;
+  const meshPos = new Float32Array(buf, o, nVerts * 2); o += nVerts * 8;
+  const meshUnit = new Uint16Array(buf, o, nVerts); o += (nVerts + (nVerts % 2)) * 2;
+  const meshIdx = new Uint32Array(buf, o, nIdx);
+  return { ringCoords, ringTable, meshPos, meshUnit, meshIdx };
+}
+
+export const SOURCE_LABEL: Record<string, string> = {
+  weo: 'IMF WEO Oct 2026',
+  fm: 'IMF Fiscal Monitor',
+  fpp: 'IMF Public Finances',
+  wb: 'World Bank WDI',
+  sipri: 'SIPRI Milex 2026',
+  iiss: 'IISS Military Balance',
+};

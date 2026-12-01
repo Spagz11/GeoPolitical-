@@ -1,0 +1,475 @@
+import './styles.css';
+import { loadScenario, SOURCE_LABEL, type Country, type Scenario, type StatKey } from './data';
+import { Globe, type GlobeTheme } from './globe';
+import {
+  BUDGET_KEYS, BUDGET_LABEL, newGame, stepMonth, recordHistory, playerReport, spendingPct, interestPct, deficitPct, debtPct,
+  gdpPerCapita, defenseBn, personnelBn, militaryPower, costPerSoldier, worldGrowth,
+  type GameState, type Nation, type BudgetKey,
+} from './sim/model';
+
+const SAVE_KEY = 'geopolitical.save.v1';
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+let sc: Scenario;
+let globe: Globe;
+let st: GameState | null = null;
+let tab: 'country' | 'budget' | 'military' | 'world' = 'country';
+let focus: string | null = null; // country shown in the Country tab
+let pickCode: string | null = null; // start-screen choice
+let mapMode: MapMode = 'political';
+let speed = 0; // 0 paused, otherwise index into SPEEDS
+const SPEEDS = [0, 1, 6, 20]; // days per second
+let rankMetric = 'gdp';
+let sheetMin = false;
+let polColor = new Map<string, number>();
+
+// ---------------------------------------------------------------------------------------------
+// Formatting
+const money = (bn: number) => {
+  const a = Math.abs(bn);
+  if (a >= 1000) return `$${(bn / 1000).toFixed(a >= 10000 ? 1 : 2)}T`;
+  if (a >= 1) return `$${bn.toFixed(a >= 100 ? 0 : 1)}B`;
+  return `$${(bn * 1000).toFixed(0)}M`;
+};
+const people = (n: number) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(Math.round(n)));
+const pct = (v: number | null | undefined, d = 1) => (v === null || v === undefined || Number.isNaN(v) ? '—' : `${v.toFixed(d)}%`);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtDate = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+const flagImg = (c: Country | undefined, cls = 'flag') => (c?.flag ? `<img class="${cls}" src="${import.meta.env.BASE_URL}${c.flag}" alt="" loading="lazy">` : `<span class="${cls}"></span>`);
+const srcNote = (c: Country, k: StatKey) => { const s = c.stats[k]; return s ? `${SOURCE_LABEL[s.s] || s.s} · ${s.y}` : 'no data'; };
+
+// ---------------------------------------------------------------------------------------------
+// Theme
+const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function globeTheme(): GlobeTheme {
+  return { background: css('--bg'), ocean: css('--ocean'), oceanEdge: css('--ocean-edge'), border: css('--border'), selectBorder: css('--select'), atmosphere: css('--atmosphere'), label: css('--label'), labelHalo: css('--label-halo') };
+}
+const palette = () => css('--pal').split(',').map((s) => s.trim());
+
+/** Greedy graph colouring so neighbouring countries never share a colour. */
+function computePoliticalColors() {
+  const codes = Object.keys(sc.countries).sort((a, b) => sc.countries[b].neighbors.length - sc.countries[a].neighbors.length);
+  const n = palette().length;
+  polColor = new Map();
+  for (const c of codes) {
+    const used = new Set(sc.countries[c].neighbors.map((x) => polColor.get(x)));
+    let k = 0;
+    while (used.has(k) && k < n - 1) k++;
+    // Spread non-bordering countries across colours too, for variety.
+    if (!used.size) k = [...c].reduce((a, ch) => a + ch.charCodeAt(0), 0) % n;
+    polColor.set(c, k);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Map modes
+type MapMode = 'political' | 'gdppc' | 'growth' | 'debt' | 'defense' | 'approval';
+const MODES: { id: MapMode; label: string; legend?: [string, string, string] }[] = [
+  { id: 'political', label: 'Political' },
+  { id: 'gdppc', label: 'GDP per person', legend: ['GDP per person (log scale)', '$500', '$100k+'] },
+  { id: 'growth', label: 'Growth', legend: ['Real GDP growth, annual rate', '−4%', '+8%'] },
+  { id: 'debt', label: 'Debt', legend: ['Government debt, % of GDP', '0%', '150%+'] },
+  { id: 'defense', label: 'Defence spending', legend: ['Military spending, % of GDP', '0%', '6%+'] },
+  { id: 'approval', label: 'Approval', legend: ['Government approval (game model)', '20%', '80%'] },
+];
+function mix(a: string, b: string, t: number) {
+  const pa = hex(a), pb = hex(b);
+  const c = pa.map((v, i) => Math.round(v + (pb[i] - v) * Math.max(0, Math.min(1, t))));
+  return `rgb(${c.join(',')})`;
+}
+function hex(c: string): number[] {
+  if (c.startsWith('rgb')) return c.match(/\d+/g)!.slice(0, 3).map(Number);
+  const h = c.replace('#', '');
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+}
+function nationOf(code: string): Nation | undefined { return st?.nations[code]; }
+function valueFor(code: string, mode: MapMode): number | null {
+  const n = nationOf(code), c = sc.countries[code];
+  switch (mode) {
+    case 'gdppc': return n ? gdpPerCapita(n) : c.stats.gdpPerCapita?.v ?? null;
+    case 'growth': return n ? n.lastGrowth : c.stats.growth?.v ?? null;
+    case 'debt': return n ? debtPct(n) : c.stats.debt?.v ?? null;
+    case 'defense': return n ? n.budget.defense : c.stats.milexGdp?.v ?? null;
+    case 'approval': return n ? n.approval : null;
+    default: return null;
+  }
+}
+function colorFor(code: string): string {
+  const c = sc.countries[code];
+  if (mapMode === 'political') {
+    if (st && code === st.player) return css('--accent');
+    if (c.status === 'disputed' || c.status === 'antarctica') return css('--nodata');
+    return palette()[polColor.get(code) ?? 0];
+  }
+  const v = valueFor(code, mapMode);
+  if (v === null) return css('--nodata');
+  const lo = css('--ramp-lo'), hi = css('--ramp-hi');
+  switch (mapMode) {
+    case 'gdppc': return mix(lo, hi, (Math.log10(Math.max(500, v)) - Math.log10(500)) / (5 - Math.log10(500)));
+    case 'growth': return v < 0 ? mix('#f4d6d1', css('--bad'), -v / 4) : mix(lo, css('--good'), v / 8);
+    case 'debt': return mix(lo, css('--bad'), v / 150);
+    case 'defense': return mix(lo, hi, v / 6);
+    case 'approval': return v < 50 ? mix(css('--bad'), lo, (v - 20) / 30) : mix(lo, css('--good'), (v - 50) / 30);
+  }
+  return css('--nodata');
+}
+function recolor() { globe.colorCountries(colorFor); }
+/** Tell the globe how much of the screen the panels cover. */
+function updateInsets() {
+  if (!globe) return;
+  const h = window.innerHeight;
+  const panel = !$('start').hidden ? $('start') : !$('sheet').hidden ? $('sheet') : null;
+  const wide = window.innerWidth >= 760;
+  const top = st ? $('modes').getBoundingClientRect().bottom : 0;
+  const bottom = panel && !wide ? h - panel.getBoundingClientRect().top : 0;
+  globe.setInsets(top, Math.max(0, bottom));
+}
+new ResizeObserver(() => updateInsets()).observe(document.body);
+function renderModes() {
+  $('modes').innerHTML = MODES.map((m) => `<button class="chip" data-mode="${m.id}" aria-pressed="${mapMode === m.id}">${m.label}</button>`).join('');
+  const m = MODES.find((x) => x.id === mapMode)!;
+  const lg = $('legend');
+  lg.className = 'glass' + (m.legend ? ' on' : '');
+  if (m.legend) {
+    const grad = mapMode === 'growth' ? `linear-gradient(90deg, ${css('--bad')}, ${css('--ramp-lo')} 33%, ${css('--good')})`
+      : mapMode === 'debt' ? `linear-gradient(90deg, ${css('--ramp-lo')}, ${css('--bad')})`
+      : mapMode === 'approval' ? `linear-gradient(90deg, ${css('--bad')}, ${css('--ramp-lo')}, ${css('--good')})`
+      : `linear-gradient(90deg, ${css('--ramp-lo')}, ${css('--ramp-hi')})`;
+    lg.innerHTML = `${m.legend[0]}<div class="ramp" style="background:${grad}"></div><div class="ends"><span>${m.legend[1]}</span><span>${m.legend[2]}</span></div>`;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Start screen
+function renderStart(filter = '') {
+  const saved = loadSave();
+  const list = Object.values(sc.countries)
+    .filter((c) => c.playable)
+    .filter((c) => !filter || (c.name + ' ' + (c.headOfGovernment?.name || '') + ' ' + (c.headOfState?.name || '')).toLowerCase().includes(filter.toLowerCase()))
+    .sort((a, b) => (b.stats.gdp?.v || 0) - (a.stats.gdp?.v || 0));
+  const chosen = pickCode ? sc.countries[pickCode] : null;
+  const leaderOf = (c: Country) => c.headOfGovernment?.name || c.headOfState?.name || 'Leader unknown';
+  const el = $('start');
+  const listHtml = list.map((c) => `<button data-pick="${c.code}" aria-pressed="${c.code === pickCode}">${flagImg(c)}<span style="min-width:0"><b>${esc(c.name)}</b><small>${esc(leaderOf(c))}</small></span><span class="g">${money(c.stats.gdp!.v)}</span></button>`).join('');
+  if (!el.dataset.built) {
+    el.className = 'glass';
+    el.innerHTML = `<div><h1>GeoPolitical</h1><p class="lede">The world on 1 October 2026, from IMF, World Bank, SIPRI and IISS data. Pick a country to lead.</p></div>
+      <div id="resume"></div>
+      <input type="search" id="search" placeholder="Search countries or leaders" autocomplete="off">
+      <div class="pick" id="picklist"></div>
+      <button class="btn primary block" id="lead" data-act="lead" disabled>Choose a country</button>`;
+    el.dataset.built = '1';
+    $('search').addEventListener('input', (e) => renderStart((e.target as HTMLInputElement).value));
+  }
+  $('resume').innerHTML = saved ? `<button class="btn block" data-act="resume">Continue as ${esc(sc.countries[saved.player]?.name)} · ${fmtDate(saved.date)}</button>` : '';
+  $('picklist').innerHTML = listHtml || '<p class="note">No country matches.</p>';
+  requestAnimationFrame(updateInsets);
+  const lead = $<HTMLButtonElement>('lead');
+  lead.disabled = !chosen;
+  lead.textContent = chosen ? `Lead ${chosen.name}` : 'Choose a country';
+  el.hidden = false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Top bar
+function renderTop() {
+  if (!st) { $('top').hidden = true; return; }
+  const c = sc.countries[st.player], n = st.nations[st.player];
+  const leader = c.headOfGovernment?.name || c.headOfState?.name || '';
+  const icon = (d: string) => `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
+  const pause = 'M4 3h3v10H4zM9 3h3v10H9z';
+  const play1 = 'M5 3l8 5-8 5z';
+  const play2 = 'M2 3l6 5-6 5zM8 3l6 5-6 5z';
+  const play3 = 'M1 3l5 5-5 5zM6 3l5 5-5 5zM11 3l4 5-4 5z';
+  $('top').hidden = false;
+  $('top').innerHTML = `<button class="glass me" data-act="home">${flagImg(c)}<span class="t"><b>${esc(c.name)}</b><small>${esc(leader)} · approval <span class="num">${Math.round(n.approval)}%</span></small></span></button>
+    <div class="glass clock"><span class="date num" id="date">${fmtDate(st.date)}</span>
+      <button data-speed="0" aria-pressed="${speed === 0}" aria-label="Pause">${icon(pause)}</button>
+      <button data-speed="1" aria-pressed="${speed === 1}" aria-label="Play, 1 day per second">${icon(play1)}</button>
+      <button data-speed="2" aria-pressed="${speed === 2}" aria-label="Play fast">${icon(play2)}</button>
+      <button data-speed="3" aria-pressed="${speed === 3}" aria-label="Play fastest">${icon(play3)}</button></div>`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bottom sheet
+function renderSheet() {
+  if (!st) { $('sheet').hidden = true; return; }
+  const el = $('sheet');
+  el.hidden = false;
+  el.className = 'glass' + (sheetMin ? ' min' : '');
+  const tabs: [typeof tab, string][] = [['country', 'Country'], ['budget', 'Budget'], ['military', 'Military'], ['world', 'World']];
+  const body = el.querySelector('.body');
+  const scroll = body ? body.scrollTop : 0;
+  el.innerHTML = `<button class="grab" data-act="sheet" aria-label="${sheetMin ? 'Expand panel' : 'Collapse panel'}"><i></i></button>
+    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
+    <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'budget' ? budgetView() : tab === 'military' ? militaryView() : worldView()}</div>`;
+  const nb = el.querySelector('.body');
+  if (nb) nb.scrollTop = scroll;
+  bindSliders();
+  requestAnimationFrame(updateInsets);
+}
+
+function kv(label: string, value: string, note = '', cls = '') {
+  return `<div class="kv"><span>${label}</span><b class="${cls}">${value}</b>${note ? `<small>${note}</small>` : ''}</div>`;
+}
+
+function countryView(code: string): string {
+  const c = sc.countries[code];
+  if (!c) return '<p class="note">Nothing selected.</p>';
+  const n = nationOf(code);
+  const started = st && st.date !== sc.start;
+  const simNote = (k: StatKey) => (started && n ? `game, from ${srcNote(c, k)}` : srcNote(c, k));
+  const status = c.status === 'sovereign' ? '' : `<span class="tag">${c.status.replace('-', ' ')}</span> `;
+  const you = st && code === st.player ? '<span class="tag you">You</span> ' : '';
+  const leader = (office: string | null, l: Country['headOfState'], fallback: string) => l
+    ? `<div class="leader"><span>${esc(office || fallback)}</span><b>${esc(l.name)}${l.since ? `<br><span>since ${fmtDate(l.since)}</span>` : ''}</b></div>` : '';
+  const sameLeader = c.headOfState && c.headOfGovernment && c.headOfState.name === c.headOfGovernment.name;
+  let h = `<div class="head">${flagImg(c)}<div><h2>${esc(c.name)}</h2><p>${you}${status}${c.officialName && c.officialName !== c.name ? esc(c.officialName) : ''}</p></div></div>`;
+  if (c.headOfState || c.headOfGovernment) {
+    h += `<div><h3>Leadership on 1 Oct 2026</h3><div class="leaders">${leader(c.headOfStateOffice, c.headOfState, 'Head of state')}${sameLeader ? '' : leader(c.headOfGovernmentOffice, c.headOfGovernment, 'Head of government')}</div>
+      <p class="src">${c.leaderSource === 'checked' ? `Checked against news reports${c.leaderSourceUrl?.startsWith('http') ? ` · <a href="${esc(c.leaderSourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}` : 'Source: Wikidata'}</p></div>`;
+  }
+  const g = c.government.slice(0, 2).join(', ');
+  h += `<div class="grid">
+    ${kv('Capital', esc(c.capital || '—'))}
+    ${kv('Government', esc(g ? g[0].toUpperCase() + g.slice(1) : '—'))}
+    ${kv('Population', n ? people(n.population * 1e6) : c.stats.population ? people(c.stats.population.v * 1e6) : '—', simNote('population'))}
+    ${kv('GDP', n ? money(n.gdp) : c.stats.gdp ? money(c.stats.gdp.v) : '—', simNote('gdp'))}
+    ${kv('GDP per person', n ? '$' + Math.round(gdpPerCapita(n)).toLocaleString('en-US') : c.stats.gdpPerCapita ? '$' + Math.round(c.stats.gdpPerCapita.v).toLocaleString('en-US') : '—', simNote('gdpPerCapita'))}
+    ${kv('Growth', n ? pct(n.lastGrowth) : pct(c.stats.growth?.v), simNote('growth'), (n ? n.lastGrowth : c.stats.growth?.v ?? 0) >= 0 ? 'up' : 'down')}
+    ${kv('Inflation', n ? pct(n.inflation) : pct(c.stats.inflation?.v), simNote('inflation'))}
+    ${kv('Unemployment', n ? pct(n.unemployment) : pct(c.stats.unemployment?.v), c.stats.unemployment ? simNote('unemployment') : 'no IMF data')}
+    ${kv('Government debt', n ? pct(debtPct(n), 0) + ' of GDP' : c.stats.debt ? pct(c.stats.debt.v, 0) + ' of GDP' : '—', simNote('debt'))}
+    ${kv('Military spending', c.stats.milex ? money(n ? defenseBn(n) : c.stats.milex.v) : '—', c.stats.milex ? `${pct(n ? n.budget.defense : c.stats.milexGdp?.v)} of GDP · ${srcNote(c, 'milex')}` : 'no SIPRI data')}
+    ${kv('Active troops', n ? people(n.active) : c.stats.activeTroops ? people(c.stats.activeTroops.v) : '—', srcNote(c, 'activeTroops'))}
+    ${kv('Area', c.areaKm2 ? Math.round(c.areaKm2).toLocaleString('en-US') + ' km²' : '—')}
+  </div>`;
+  const more: string[] = [];
+  if (c.stats.lifeExpectancy) more.push(kv('Life expectancy', c.stats.lifeExpectancy.v.toFixed(1) + ' yrs', srcNote(c, 'lifeExpectancy')));
+  if (c.stats.internetPct) more.push(kv('Internet use', pct(c.stats.internetPct.v, 0), srcNote(c, 'internetPct')));
+  if (c.stats.urbanPct) more.push(kv('Urban population', pct(c.stats.urbanPct.v, 0), srcNote(c, 'urbanPct')));
+  if (c.stats.exportsPct) more.push(kv('Exports', pct(c.stats.exportsPct.v, 0) + ' of GDP', srcNote(c, 'exportsPct')));
+  if (c.currency) more.push(kv('Currency', esc(c.currency + (c.currencyCode ? ` (${c.currencyCode})` : ''))));
+  if (more.length) h += `<div class="grid">${more.join('')}</div>`;
+  if (c.neighbors.length) {
+    h += `<div><h3>Land borders</h3><div class="chips">${c.neighbors.map((x) => sc.countries[x]).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<button data-focus="${x.code}">${flagImg(x, '')}${esc(x.name)}</button>`).join('')}</div></div>`;
+  }
+  if (n && n.history.length > 1) h += `<div><h3>GDP since Oct 2026</h3>${spark(n.history.map((x) => x.gdp))}</div>`;
+  if (!c.playable) h += `<p class="note">This territory is not playable yet: ${c.status === 'disputed' ? 'it is disputed and has no single government in the game' : 'the IMF publishes no economic data for it'}.</p>`;
+  return h;
+}
+
+function spark(vals: number[]) {
+  const min = Math.min(...vals), max = Math.max(...vals), w = 300, hh = 48;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * w},${hh - 4 - ((v - min) / (max - min || 1)) * (hh - 8)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${w} ${hh}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function budgetView(): string {
+  const n = st!.nations[st!.player];
+  const b = n.base;
+  const slider = (id: string, label: string, value: number, base: number, min: number, max: number) => `
+    <div class="slider"><div class="lab"><span>${label}</span><b id="v-${id}">${value.toFixed(1)}% · ${money((n.gdp * value) / 100)}</b></div>
+    <input type="range" id="s-${id}" data-budget="${id}" min="${min.toFixed(1)}" max="${max.toFixed(1)}" step="0.1" value="${value.toFixed(2)}">
+    <div class="base">Starting level ${base.toFixed(1)}% of GDP</div></div>`;
+  const spend = spendingPct(n), def = deficitPct(n);
+  let h = `<div><h3>Revenue</h3>${slider('revenue', 'Taxes and other revenue', n.revenuePct, b.revenuePct, Math.max(3, b.revenuePct - 10), b.revenuePct + 10)}</div>
+    <div><h3>Spending, % of GDP per year</h3><div style="display:grid;gap:12px">
+    ${BUDGET_KEYS.map((k) => slider(k, BUDGET_LABEL[k], n.budget[k], b.budget[k], 0, Math.max(b.budget[k] * 2.5, b.budget[k] + 6))).join('')}</div></div>
+    <div class="ledger">
+      <div><span>Revenue</span><b class="num">${money((n.gdp * n.revenuePct) / 100)}</b></div>
+      <div><span>Programme spending</span><b class="num">${money((n.gdp * (spend - interestPct(n))) / 100)}</b></div>
+      <div><span>Interest on debt (${n.interestRate.toFixed(1)}%)</span><b class="num">${money((n.gdp * interestPct(n)) / 100)}</b></div>
+      <div class="tot"><span>${def > 0 ? 'Deficit' : 'Surplus'}</span><b class="num ${def > 0 ? 'down' : 'up'}">${money(Math.abs((n.gdp * def) / 100))} · ${Math.abs(def).toFixed(1)}% of GDP</b></div>
+      <div><span>Debt</span><b class="num">${money(n.debt)} · ${debtPct(n).toFixed(0)}% of GDP</b></div>
+    </div>
+    <div><h3>Public mood (game model)</h3>
+      <div class="slider"><div class="lab"><span>Approval</span><b>${Math.round(n.approval)}%</b></div><div class="meter" style="--c:${n.approval < 35 ? 'var(--bad)' : 'var(--good)'}"><i style="width:${n.approval}%"></i></div></div>
+      <div class="slider" style="margin-top:8px"><div class="lab"><span>Stability</span><b>${Math.round(n.stability)}%</b></div><div class="meter" style="--c:${n.stability < 35 ? 'var(--bad)' : 'var(--accent)'}"><i style="width:${n.stability}%"></i></div></div></div>
+    <p class="note">Totals start from the IMF's October 2026 figures. The split between categories is an estimate from typical government budgets until per-country data is added. Infrastructure and education lift growth; higher taxes slow it and cost approval; health and social spending raise approval.</p>`;
+  return h;
+}
+
+function militaryView(): string {
+  const n = st!.nations[st!.player], c = sc.countries[st!.player];
+  const ranks = Object.values(st!.nations).map((x) => ({ code: x.code, p: militaryPower(x) })).sort((a, b) => b.p - a.p);
+  const myRank = ranks.findIndex((r) => r.code === n.code) + 1;
+  const pay = personnelBn(n), total = defenseBn(n);
+  let h = `<div class="grid">
+    ${kv('Active troops', people(n.active), srcNote(c, 'activeTroops'))}
+    ${kv('Reserves', people(n.reserve), srcNote(c, 'reserveTroops'))}
+    ${kv('Paramilitary', people(n.paramilitary), srcNote(c, 'paramilitary'))}
+    ${kv('Defence budget', money(total), `${n.budget.defense.toFixed(1)}% of GDP`)}
+    ${kv('Military power', militaryPower(n).toLocaleString('en-US'), `world rank ${myRank} · game model`)}
+    ${kv('Equipment value', money(n.equipment), 'game model')}
+  </div>
+  <div><h3>Readiness (game model)</h3><div class="meter" style="--c:${n.readiness < 40 ? 'var(--bad)' : 'var(--good)'}"><i style="width:${n.readiness}%"></i></div>
+    <p class="note" style="margin-top:6px">Pay for ${people(n.active)} troops costs about ${money(pay)} a year (${money(costPerSoldier(n) / 1e9)} each); the rest of the defence budget, ${money(Math.max(0, total - pay))}, buys and maintains equipment.</p></div>
+  <div class="slider"><div class="lab"><span>Target active force</span><b id="v-troops">${people(n.targetActive)}</b></div>
+    <input type="range" id="s-troops" data-troops="1" min="${Math.round(n.active * 0.4)}" max="${Math.round(Math.max(n.active * 2, n.active + 20000))}" step="${Math.max(100, Math.round(n.active / 200))}" value="${Math.round(n.targetActive)}">
+    <div class="base">Recruitment or demobilisation moves about 2% a month toward the target.</div></div>
+  <div><h3>Strongest militaries (game model)</h3><div class="rank">${ranks.slice(0, 10).map((r, i) => rankRow(i + 1, r.code, r.p.toLocaleString('en-US'))).join('')}
+    ${myRank > 10 ? rankRow(myRank, n.code, militaryPower(n).toLocaleString('en-US')) : ''}</div></div>
+  <p class="note">Troop numbers come from the IISS Military Balance. Spending comes from SIPRI. Power, equipment and readiness are game estimates built from spending, troops and income per person; detailed equipment (tanks, aircraft, ships) is on the roadmap.</p>`;
+  return h;
+}
+
+const RANKS: Record<string, { label: string; get: (n: Nation) => number; fmt: (v: number) => string }> = {
+  gdp: { label: 'GDP', get: (n) => n.gdp, fmt: money },
+  gdppc: { label: 'GDP per person', get: gdpPerCapita, fmt: (v) => '$' + Math.round(v).toLocaleString('en-US') },
+  population: { label: 'Population', get: (n) => n.population * 1e6, fmt: people },
+  growth: { label: 'Growth', get: (n) => n.lastGrowth, fmt: (v) => pct(v) },
+  debt: { label: 'Debt, % of GDP', get: debtPct, fmt: (v) => pct(v, 0) },
+  defense: { label: 'Defence spending', get: defenseBn, fmt: money },
+  troops: { label: 'Active troops', get: (n) => n.active, fmt: people },
+  power: { label: 'Military power (model)', get: militaryPower, fmt: (v) => v.toLocaleString('en-US') },
+  approval: { label: 'Approval (model)', get: (n) => n.approval, fmt: (v) => pct(v, 0) },
+};
+function rankRow(i: number, code: string, v: string) {
+  const c = sc.countries[code];
+  return `<button data-focus="${code}" class="${st && code === st.player ? 'me-row' : ''}"><span class="n">${i}</span>${flagImg(c, '')}<span>${esc(c.name)}</span><span class="v">${v}</span></button>`;
+}
+function worldView(): string {
+  const r = RANKS[rankMetric];
+  const list = Object.values(st!.nations).map((n) => ({ code: n.code, v: r.get(n) })).sort((a, b) => b.v - a.v);
+  const mine = list.findIndex((x) => x.code === st!.player);
+  let h = `<div class="row"><select id="rankby" aria-label="Rank countries by">${Object.entries(RANKS).map(([k, x]) => `<option value="${k}" ${k === rankMetric ? 'selected' : ''}>${x.label}</option>`).join('')}</select>
+    <span class="note">World growth ${pct(worldGrowth(st!.nations))}</span></div>
+    <div class="rank">${list.slice(0, 25).map((x, i) => rankRow(i + 1, x.code, r.fmt(x.v))).join('')}${mine >= 25 ? rankRow(mine + 1, st!.player, r.fmt(list[mine].v)) : ''}</div>
+    <div class="news"><h3>News</h3>${st!.news.slice(0, 30).map((x) => `<p class="${x.tone || ''}"><time>${fmtDate(x.date)}</time>${esc(x.text)}</p>`).join('')}</div>
+    <div><h3>Data sources</h3>${Object.values(sc.sources).map((s) => `<p class="note">${esc(s)}</p>`).join('')}</div>`;
+  return h;
+}
+
+function bindSliders() {
+  if (!st) return;
+  const n = st.nations[st.player];
+  document.querySelectorAll<HTMLInputElement>('input[data-budget]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const k = inp.dataset.budget!, v = Number(inp.value);
+      if (k === 'revenue') n.revenuePct = v;
+      else n.budget[k as BudgetKey] = v;
+      $('v-' + k).textContent = `${v.toFixed(1)}% · ${money((n.gdp * v) / 100)}`;
+    });
+    inp.addEventListener('change', () => { save(); renderSheet(); });
+  });
+  const tr = document.querySelector<HTMLInputElement>('input[data-troops]');
+  tr?.addEventListener('input', () => { n.targetActive = Number(tr.value); $('v-troops').textContent = people(n.targetActive); });
+  tr?.addEventListener('change', save);
+  document.querySelector<HTMLSelectElement>('#rankby')?.addEventListener('change', (e) => { rankMetric = (e.target as HTMLSelectElement).value; renderSheet(); });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Time
+let acc = 0, last = performance.now();
+function addDay(iso: string) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
+function tick() {
+  const now = performance.now();
+  const dt = Math.min(0.25, (now - last) / 1000);
+  last = now;
+  if (st && speed > 0) {
+    acc += dt * SPEEDS[speed];
+    let changedMonth = false;
+    while (acc >= 1) {
+      acc -= 1;
+      const next = addDay(st.date);
+      if (next.slice(0, 7) !== st.date.slice(0, 7)) {
+        const p = st.nations[st.player];
+        const before = { gdp: p.gdp, approval: p.approval, debtPct: debtPct(p) };
+        stepMonth(st);
+        st.date = next;
+        recordHistory(st);
+        for (const r of playerReport(before, p).reverse()) st.news.unshift({ date: st.date, ...r });
+        st.news = st.news.slice(0, 120);
+        changedMonth = true;
+      } else st.date = next;
+    }
+    const d = document.getElementById('date');
+    if (d) d.textContent = fmtDate(st.date);
+    if (changedMonth) { save(); renderTop(); renderSheet(); if (mapMode !== 'political') recolor(); }
+  }
+  requestAnimationFrame(tick);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Save / load (browser storage; per device)
+function save() { try { if (st) localStorage.setItem(SAVE_KEY, JSON.stringify(st)); } catch { /* storage full or blocked */ } }
+function loadSave(): GameState | null {
+  try { const s = localStorage.getItem(SAVE_KEY); const g = s ? (JSON.parse(s) as GameState) : null; return g && g.version === 1 && sc.countries[g.player] ? g : null; } catch { return null; }
+}
+
+function startGame(g: GameState) {
+  st = g;
+  $('start').hidden = true;
+  focus = st.player; tab = 'country'; speed = 0;
+  globe.player = st.player;
+  globe.select(st.player);
+  globe.flyTo(st.player);
+  recolor();
+  renderTop(); renderSheet(); save();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Events
+document.addEventListener('click', (e) => {
+  const t = e.target as HTMLElement;
+  const el = t.closest<HTMLElement>('[data-act],[data-tab],[data-mode],[data-speed],[data-focus],[data-pick]');
+  if (!el) return;
+  if (el.dataset.pick) {
+    pickCode = el.dataset.pick; globe.select(pickCode); globe.flyTo(pickCode); recolor(); renderStart(($('search') as HTMLInputElement).value);
+  } else if (el.dataset.mode) {
+    mapMode = el.dataset.mode as MapMode; recolor(); renderModes();
+  } else if (el.dataset.speed) {
+    speed = Number(el.dataset.speed); last = performance.now(); renderTop();
+  } else if (el.dataset.tab) {
+    tab = el.dataset.tab as typeof tab; sheetMin = false;
+    if (tab === 'country' && !focus && st) focus = st.player;
+    renderSheet();
+  } else if (el.dataset.focus) {
+    focus = el.dataset.focus; tab = 'country'; sheetMin = false; globe.select(focus); globe.flyTo(focus); recolor(); renderSheet();
+  } else if (el.dataset.act === 'lead' && pickCode) {
+    startGame(newGame(sc, pickCode));
+  } else if (el.dataset.act === 'resume') {
+    const g = loadSave(); if (g) startGame(g);
+  } else if (el.dataset.act === 'home' && st) {
+    focus = st.player; tab = 'country'; sheetMin = false; globe.select(st.player); globe.flyTo(st.player); recolor(); renderSheet();
+  } else if (el.dataset.act === 'sheet') {
+    sheetMin = !sheetMin; renderSheet();
+  }
+});
+
+function onPick(code: string | null) {
+  if (!st) {
+    if (code && sc.countries[code]?.playable) {
+      pickCode = code; globe.select(code); recolor(); renderStart(($('search') as HTMLInputElement).value);
+      document.querySelector(`[data-pick="${code}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
+    return;
+  }
+  focus = code || st.player;
+  globe.select(code);
+  recolor();
+  if (code) { tab = 'country'; sheetMin = false; }
+  renderSheet();
+}
+
+// ---------------------------------------------------------------------------------------------
+async function boot() {
+  try {
+    sc = await loadScenario((p) => { $('loadbar').style.width = Math.round(p * 100) + '%'; });
+  } catch (err) {
+    $('loading').innerHTML = `<div class="brand">GeoPolitical</div><p>The world data did not load. Check your connection and reload the page.</p><p class="note">${esc((err as Error).message)}</p>`;
+    return;
+  }
+  computePoliticalColors();
+  globe = new Globe($<HTMLCanvasElement>('globe'), $<HTMLCanvasElement>('labels'), sc, globeTheme(), { onPick });
+  recolor();
+  renderModes();
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { globe.setTheme(globeTheme()); recolor(); renderModes(); });
+  $('loading').hidden = true;
+  renderStart();
+  requestAnimationFrame(tick);
+  (window as unknown as { gp: unknown }).gp = { sc, get st() { return st; }, globe };
+}
+boot();

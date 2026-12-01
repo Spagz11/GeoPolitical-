@@ -1,0 +1,39 @@
+{
+  "_about": "Leaders on 1 October 2026 that were checked by hand against news reports. 'set' replaces what Wikidata returned; 'confirmed' marks a Wikidata answer that news reports agree with. Each entry names its source.",
+  "set": {
+    "THA": { "headOfGovernment": { "name": "Anutin Charnvirakul", "since": "2025-09-07", "note": "Re-elected by parliament 2026-03-19" }, "source": "https://wtop.com/world/2026/03/thai-parliament-convenes-to-vote-for-new-prime-minister-with-the-incumbent-leader-expected-to-stay/" },
+    "SDN": { "headOfGovernment": { "name": "Kamil Idris", "since": "2025-05-19", "note": "Army-aligned government; the RSF runs a rival administration" }, "source": "https://www.thenationalnews.com/news/mena/2026/06/29/sudans-army-aligned-prime-minister-under-fire-for-worsening-services/" },
+    "PSE": { "headOfGovernment": { "name": "Mohammad Mustafa", "since": "2024-03-31" }, "source": "https://www.dawn.com/news/1824288/palestinian-pm-mustafa-forms-cabinet-calls-for-immediate-ceasefire-in-gaza" },
+    "IRQ": { "headOfGovernment": { "name": "Ali al-Zaidi", "since": "2026-05-16" }, "source": "https://www.aljazeera.com/news/2026/5/14/iraqs-parliament-approves-new-ali-al-zaidi-government" },
+    "MEX": { "headOfState": { "name": "Claudia Sheinbaum", "since": "2024-10-01" }, "headOfGovernment": { "name": "Claudia Sheinbaum", "since": "2024-10-01" }, "source": "Wikidata item Q5771800 (label missing from query)" },
+    "NPL": { "headOfGovernment": { "name": "Balendra Shah", "since": "2026-03-27" }, "source": "https://www.aljazeera.com/news/2026/3/27/nepals-youngest-premier-sworn-in-after-releasing-new-rap-song-about-unity" },
+    "MWI": { "headOfState": { "name": "Peter Mutharika", "since": "2025-10-04" }, "headOfGovernment": { "name": "Peter Mutharika", "since": "2025-10-04" }, "source": "https://www.africanews.com/2025/10/04/peter-mutharika-was-sworn-in-as-malawis-comeback-president-at-85" },
+    "GHA": { "headOfGovernment": { "name": "John Mahama", "since": "2025-01-07", "note": "Presidential system: the president leads the government" }, "source": "Presidential system; Wikidata head-of-government value was stale" },
+    "ZMB": { "headOfState": { "name": "Hakainde Hichilema", "since": "2021-08-24", "note": "Sworn in for a second term 2026-09-01" }, "headOfGovernment": { "name": "Hakainde Hichilema", "since": "2021-08-24" }, "source": "https://www.aljazeera.com/news/2026/9/1/hakainde-hichilema-returns-as-zambias-president-following-disputed-vote" },
+    "MMR": { "headOfState": { "name": "Min Aung Hlaing", "since": "2026-04-03", "note": "Elected president by the military-backed parliament" }, "headOfGovernment": { "name": "Min Aung Hlaing", "since": "2026-04-03" }, "source": "https://www.thejakartapost.com/world/2026/04/03/myanmar-junta-chief-elected-as-president" },
+    "BWA": { "headOfGovernment": { "name": "Duma Boko", "since": "2024-11-01", "note": "Presidential system" }, "source": "Presidential system; same person as head of state" },
+    "SYR": { "headOfGovernment": { "name": "Ahmed al-Sharaa", "since": "2025-03-29", "note": "The 2025 transitional government has no prime minister" }, "source": "Transitional constitutional declaration, March 2025" },
+    "COD": { "headOfGovernment": { "name": "Judith Suminwa", "since": "2024-06-12" }, "source": "Wikidata head-of-government value was stale (Ilunga, 2019)" },
+    "KWT": { "headOfGovernment": { "name": "Ahmad Abdullah Al-Ahmad Al-Sabah", "since": "2024-05-15" }, "source": "Wikidata head-of-government value was stale" },
+    "BFA": { "headOfGovernment": { "name": "Rimtalba Jean Emmanuel Ouédraogo", "since": "2024-12-08" }, "source": "Wikidata head-of-government value was stale" },
+    "WSM": { "headOfGovernment": { "name": "La'auli Leuatea Schmidt", "since": "2025-09-16" }, "source": "Wikidata head-of-government value was stale (pre-2025 election)" }
+  },
+  "confirmed": {
+    "GBR": "https://aljazeera.com/news/2026/7/20/andy-burnham-to-become-uks-pm-on-monday-what-happens-next",
+    "UKR": "https://euronews.com/my-europe/2026/07/16/ukrainian-parliament-appoints-serhii-koretskyi-as-prime-minister",
+    "IRN": "https://www.aljazeera.com/news/2026/3/9/irans-authorities-showcase-continuity-as-they-back-new-leader-during-war",
+    "NOR": "https://euronews.com/my-europe/2026/09/01/so-help-me-god-norways-king-haakon-viii-swears-oath-of-allegiance-to-constitution",
+    "KOR": "https://en.sedaily.com/politics/2026/06/30/breaking-news-han-sung-sook-confirmed-as-prime-minister-23",
+    "VEN": "https://www.aljazeera.com/news/2026/9/24/venezuelas-delcy-rodriguez-promises-elections-at-un-gives-no-date",
+    "PER": "https://www.aljazeera.com/news/2026/7/28/keiko-fujimori-sworn-in-as-peru-president-after-narrow-election-win",
+    "COL": "https://www.aljazeera.com/news/2026/8/8/de-la-espriella-sworn-in-as-colombia-leader-vows-crackdown-on-armed-groups",
+    "BGD": "https://www.aljazeera.com/news/2026/8/20/bangladesh-elects-ruling-party-veteran-alamgir-as-president",
+    "HUN": "https://www.aljazeera.com/news/2026/8/11/hungary-elects-supreme-court-judge-ousted-by-orban-as-new-president",
+    "BGR": "https://www.euronews.com/my-europe/2026/05/08/bulgarian-parliament-confirms-rumen-radev-as-new-prime-minister",
+    "JPN": "https://www.thestar.com.my/aseanplus/aseanplus-news/2026/09/18/japan-pm-reshuffles-cabinet-keeps-key-ministers-as-coalition-ally-gets-post",
+    "SRB": "https://europeanwesternbalkans.com/2026/09/28/ana-brnabic-becomes-acting-president-of-serbia/",
+    "MAR": "https://www.aljazeera.com/news/2026/9/30/truly-historic-moroccos-king-appoints-first-woman-prime-minister",
+    "XKX": "https://www.aljazeera.com/news/2026/9/13/kosovo-approves-new-government-after-months-of-political-deadlock",
+    "HTI": "https://www.aljazeera.com/news/2026/2/7/haitis-transitional-council-hands-power-to-us-backed-pm"
+  }
+}
