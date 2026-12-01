@@ -24,6 +24,8 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 - Military: equipment by type, nuclear warheads, troop targets, readiness and a comparable power index.
 - War: fronts move province by province from the real lines of 1 Oct 2026 (Ukraine, Iran); declare war, watch casualties and war-weariness, and offer peace on current lines. Allies with defence treaties join in.
 - AI governments pursue their own goals with each other: they arm up, mobilise, fix budgets, sign trade deals, sanction rivals, start wars against weaker hostile neighbours and sue for peace.
+- Politics tab: each country's parliament (seats by party as a half-circle chart), government and opposition, leaders now, regime type and the next scheduled elections. Elections follow approval; governments can lose, coalitions form, leaders face challenges, protests grow and coups can happen. Call a snap election in your own country.
+- Territorial claims: tap **Claim territory** (Military tab or a country card), turn the globe to a country and tap the states or provinces you want, then stake the claim. It damages relations while it stands; in a war your forces push for the claimed provinces, and at peace you keep claimed provinces you hold at least a quarter of.
 - UN Security Council tab: the real council for 2026–27 with Greece presiding in October 2026, drafts on wars, ceasefires and humanitarian aid, votes and vetoes; you can table drafts or ask an ally to.
 - World rankings and a news feed. Games save automatically in the browser.
 
@@ -55,11 +57,15 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 | Nuclear warheads | SIPRI Yearbook 2026 (France and UK: 2025 edition) | `data-overrides/military-2026-10.json`. |
 | UN Security Council members and presidency | UN, Security Council Report, PassBlue (elections of 2024–2026) | Members to 2028; later seats are elected by the game. |
 | Provinces for wars | Natural Earth 1:10m admin-1 (public domain) | Starting occupation from the control layer. |
+| Parliaments (seats by party, governing parties, election dates, voting system) | Each lower house's English Wikipedia infobox, revision as of 1 Oct 2026 (chamber from Wikidata "legislative body") | Where the infobox needs templates expanded, the rendered page is used (templates at their current version); corrections in `data-overrides/politics-2026-10.json`. |
+| Party colours, alignment and leaders | Wikidata (P465, P1387, P488) | Leaders who have died are excluded; Lega corrected by hand. |
+| Scheduled national elections | Wikipedia "2026 / 2027 national electoral calendar", revisions as of 1 Oct 2026 | 2028 US and Philippine elections from statutory dates; later elections follow term lengths (game). |
+| Regime type | EIU Democracy Index 2025, as tabulated on Wikipedia (revision as of 1 Oct 2026) | |
 | Leaders, government type, capital, currency, flag | Wikidata, filtered to office holders on 1 Oct 2026 | Changes in 2025–26 checked by hand against news reports: `data-overrides/leaders-2026-10.json`. |
 | Area, life expectancy, urbanisation, internet use, trade | World Bank World Development Indicators | Most recent year available. |
 
 Values the game invents (approval, stability, readiness, equipment value, military power, borrowing
-costs, rating changes, how the economy responds to policy, front movement, casualties, war-weariness, AI decisions and Security Council votes) are labelled **game model** in the
+costs, rating changes, how the economy responds to policy, front movement, casualties, war-weariness, AI decisions, Security Council votes, election results, coalitions, protests and coups) are labelled **game model** in the
 interface; budget categories and tax rates without data are tagged **estimate**.
 
 ## Develop
@@ -114,6 +120,10 @@ NODE_USE_ENV_PROXY=1 npm run data:military
 
 ```bash
 NODE_USE_ENV_PROXY=1 npm run data:regions
+```
+
+```bash
+NODE_USE_ENV_PROXY=1 npm run data:politics
 ```
 
 Run `NODE_USE_ENV_PROXY=1 npm run data:control` before `data:geo`: the control areas are built into the globe geometry. `data:trade` makes a few hundred requests to UN Comtrade and takes about 15 minutes the first time (results are cached in `.cache/comtrade/`).

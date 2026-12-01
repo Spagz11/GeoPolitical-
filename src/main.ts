@@ -9,21 +9,23 @@ import {
 } from './sim/model';
 import {
   initDiplomacy, diplomacyMonth, relationParts, relation, relationLabel, doAction, cooldownLeft, aidAmount, dealChance, joinChance,
-  answerOffer, tariffReaction, membersOf, orgsOf, JOINABLE, shiftRelation, type DiploAction,
+  answerOffer, tariffReaction, membersOf, orgsOf, JOINABLE, shiftRelation, allyCountries, type DiploAction,
 } from './sim/diplomacy';
-import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, annexedArea, ownerOf, settle, settlementText, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
+import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, annexedArea, ownerOf, settle, settlementText, stakeClaims, renounceClaims, claimsBy, claimsOn, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
 import { aiMonth, answerPeace } from './sim/ai';
+import { initPolitics, politicsMonth, callSnapElection, govSeats, competitive, type Party } from './sim/politics';
 import { initUnsc, unscMonth, bindUnsc, councilMembers, presidency, isPermanent, tableDraft, memberVote, type Vote, type DraftKind } from './sim/unsc';
 import { FORCE_KEYS, type ForceKey } from './data';
 
-const SAVE_KEY = 'geopolitical.save.v4';
+const SAVE_KEY = 'geopolitical.save.v5';
+const OLD_SAVE_KEY = 'geopolitical.save.v4';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 let sc: Scenario;
 let globe: Globe;
 let st: GameState | null = null;
-let tab: 'country' | 'economy' | 'trade' | 'diplomacy' | 'military' | 'un' | 'world' = 'country';
+let tab: 'country' | 'economy' | 'trade' | 'diplomacy' | 'military' | 'politics' | 'un' | 'world' = 'country';
 let focus: string | null = null; // country shown in the Country tab
 let pickCode: string | null = null; // start-screen choice
 let mapMode: MapMode = 'political';
@@ -266,7 +268,7 @@ function renderStart(filter = '') {
 function renderTop() {
   if (!st) { $('top').hidden = true; return; }
   const c = sc.countries[st.player], n = st.nations[st.player];
-  const leader = c.headOfGovernment?.name || c.headOfState?.name || '';
+  const leader = st.pol[st.player]?.head.name || c.headOfGovernment?.name || c.headOfState?.name || '';
   const icon = (d: string) => `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
   const pause = 'M4 3h3v10H4zM9 3h3v10H9z';
   const play1 = 'M5 3l8 5-8 5z';
@@ -284,23 +286,76 @@ function renderTop() {
 // ---------------------------------------------------------------------------------------------
 // Bottom sheet
 function renderSheet() {
-  if (!st) { $('sheet').hidden = true; return; }
+  if (!st || claimPicks) { $('sheet').hidden = true; return; }
   const el = $('sheet');
   el.hidden = false;
   el.className = 'glass' + (sheetMin ? ' min' : '');
-  const tabs: [typeof tab, string][] = [['country', 'Country'], ['economy', 'Economy'], ['trade', 'Trade'], ['diplomacy', 'Diplomacy'], ['military', 'Military'], ['un', 'UN'], ['world', 'World']];
+  const tabs: [typeof tab, string][] = [['country', 'Country'], ['economy', 'Economy'], ['trade', 'Trade'], ['diplomacy', 'Diplomacy'], ['military', 'Military'], ['politics', 'Politics'], ['un', 'UN'], ['world', 'World']];
   const body = el.querySelector('.body');
   // Keep the scroll position when the same tab redraws; start at the top on a new tab.
   const scroll = body && el.dataset.tab === tab ? body.scrollTop : 0;
   el.dataset.tab = tab;
   el.innerHTML = `<button class="grab" data-act="sheet" aria-label="${sheetMin ? 'Expand panel' : 'Collapse panel'}"><i></i></button>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
-    <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'economy' ? economyView() : tab === 'trade' ? tradeView() : tab === 'diplomacy' ? diplomacyView() : tab === 'military' ? militaryView() : tab === 'un' ? unView() : worldView()}</div>`;
+    <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'economy' ? economyView() : tab === 'trade' ? tradeView() : tab === 'diplomacy' ? diplomacyView() : tab === 'military' ? militaryView() : tab === 'politics' ? politicsView(focus || st.player) : tab === 'un' ? unView() : worldView()}</div>`;
   const nb = el.querySelector('.body');
   if (nb) nb.scrollTop = scroll;
   bindSliders();
   requestAnimationFrame(updateInsets);
 }
+
+// ---- Politics tab ----------------------------------------------------------------------------------
+/** Parliament as a half ring split by party, governing parties first from the left. */
+function hemicycle(parties: Party[], total: number) {
+  const order = [...parties.filter((p) => p.gov), ...parties.filter((p) => !p.gov)];
+  const sum = order.reduce((a, p) => a + p.seats, 0) || 1;
+  const R = 100, r = 56, cx = 110, cy = 106;
+  let a0 = Math.PI;
+  const pt = (rad: number, a: number) => `${(cx + rad * Math.cos(a)).toFixed(2)},${(cy - rad * Math.sin(a)).toFixed(2)}`;
+  const segs = order.map((p) => {
+    const a1 = a0 - (p.seats / sum) * Math.PI;
+    const large = a0 - a1 > Math.PI ? 1 : 0;
+    const d = `M${pt(R, a0)} A${R},${R} 0 ${large} 1 ${pt(R, a1)} L${pt(r, a1)} A${r},${r} 0 ${large} 0 ${pt(r, a0)} Z`;
+    a0 = a1;
+    return `<path d="${d}" fill="${esc(p.color)}" stroke="var(--panel)" stroke-width="0.8"><title>${esc(p.name)}: ${p.seats}</title></path>`;
+  }).join('');
+  const half = Math.floor(total / 2) + 1;
+  return `<svg class="hemi" viewBox="0 0 220 112" role="img" aria-label="Seats by party">${segs}
+    <line x1="${cx}" y1="${cy - R - 3}" x2="${cx}" y2="${cy - r + 3}" stroke="var(--text)" stroke-width="1" stroke-dasharray="2 2"/>
+    <text x="${cx}" y="${cy - 6}" text-anchor="middle" class="hemi-n">${total}</text><text x="${cx}" y="${cy + 5}" text-anchor="middle" class="hemi-l">seats · ${half} for a majority</text></svg>`;
+}
+const SYSTEM_LABEL: Record<string, string> = { parliamentary: 'Parliamentary system', presidential: 'Presidential system', 'semi-presidential': 'Semi-presidential system', closed: 'No competitive elections' };
+function politicsView(code: string): string {
+  const p = st!.pol[code], c = sc.countries[code], n = st!.nations[code];
+  if (!p) return `<p class="note">No political data for ${esc(c?.name || code)}.</p>`;
+  const P = sc.politics, leg = P.legislatures[code];
+  const mine = code === st!.player;
+  const reg = p.regime ? `<span class="tag ${p.regime === 'full democracy' ? 'ok' : p.regime === 'authoritarian' ? 'war' : ''}">${esc(p.regime)}</span>` : '';
+  const leaderRow = (title: string, l: { name: string; party: string | null; since: string; game?: boolean }) =>
+    `<div class="lrow"><span>${esc(title)}</span><b>${esc(l.name)}${l.game ? ' <small class="tag">game</small>' : ''}</b><small>${l.party ? esc(l.party) + ' · ' : ''}${l.since ? 'since ' + fmtDate(l.since) : ''}</small></div>`;
+  const gov = govSeats(p);
+  const parties = [...p.parties].sort((a, b) => Number(b.gov) - Number(a.gov) || b.seats - a.seats);
+  const changedSeats = p.lastLeg && leg && p.lastLeg !== leg.lastElection;
+  return `<div class="head">${flagImg(c)}<div><h2>${esc(c.name)}</h2><p class="gov">${esc(SYSTEM_LABEL[p.system])} ${reg}</p></div></div>
+    ${p.regimeScore !== null || p.regime ? `<p class="src">Regime type: <a href="${esc(P.sources.regimeUrl)}" target="_blank" rel="noopener">${esc(P.sources.regime)}</a>${p.regimeScore !== null ? ` · score ${p.regimeScore.toFixed(2)} of 10` : ''}${p.junta ? ' · military rule since a coup (game)' : ''}</p>` : ''}
+    <div><h3>Leaders now</h3><div class="leaders2">${leaderRow(c.headOfStateOffice || 'Head of state', p.state)}${p.head.name !== p.state.name ? leaderRow(c.headOfGovernmentOffice || 'Head of government', p.head) : ''}</div>
+      <p class="src">Leaders on 1 Oct 2026 checked against news reports and Wikidata; changes after that are the game's results.</p></div>
+    ${p.parties.length ? `<div><h3>${esc(leg?.name || 'Parliament')}${changedSeats ? ' (after game election)' : ''}</h3>
+      ${hemicycle(p.parties, p.seats)}
+      <p class="note"><b>Government: ${gov} of ${p.seats} seats</b> · ${gov > p.seats / 2 ? 'majority' : gov ? 'minority' : 'no party government'}</p>
+      <div class="parties">${parties.map((x) => `<div class="party"><i style="background:${esc(x.color)}"></i><span>${esc(x.name)}${x.leader ? ` <small>· ${esc(x.leader)}</small>` : ''}</span><b class="num">${x.seats}</b>${x.gov ? '<small class="tag ok">gov</small>' : ''}</div>`).join('')}</div>
+      ${leg ? `<p class="src">${changedSeats ? 'Seats after the game\'s election (model). Starting seats: ' : 'Seats: '}<a href="https://en.wikipedia.org/w/index.php?oldid=${leg.revision}" target="_blank" rel="noopener">Wikipedia, "${esc(leg.article)}" as of ${fmtDate(leg.revisionDate)}</a>${leg.votingSystem ? ' · ' + esc(leg.votingSystem) : ''}. Party colours and leaders: Wikidata.</p>` : ''}</div>` : leg ? `<p class="note">${esc(leg.name)}: ${leg.seats || '—'} seats; no breakdown by party in the source.</p>` : ''}
+    <div><h3>Coming elections</h3>${p.upcoming.length ? `<div class="elist">${p.upcoming.slice(0, 5).map((u) => `<div class="erow"><b>${esc(fmtElectionDate(u.date))}</b><span>${esc(u.body)}${u.type === 'executive' ? ' (president)' : ''}</span><small>${u.real ? 'scheduled' : 'expected (game)'}</small></div>`).join('')}</div>
+      <p class="src">Scheduled dates: ${esc(P.sources.calendar)}.</p>` : '<p class="note">None scheduled.</p>'}</div>
+    <div class="grid">
+      ${kv('Approval', pct(n.approval, 0), 'game model')}
+      ${kv('Protests', p.protest < 10 ? 'Calm' : p.protest < 35 ? 'Some' : p.protest < 60 ? 'Large' : 'Mass', `${Math.round(p.protest)}/100 · game model`, p.protest >= 35 ? 'down' : '')}
+    </div>
+    ${mine ? `<div class="row"><button class="btn small" data-pol="snap" ${p.system === 'presidential' || p.parties.length < 2 || !competitive(p) ? 'disabled' : ''}>Call a snap election</button></div>
+      <p class="note">Elections follow your approval: governments below about 45% tend to lose seats (game model).</p>` : ''}
+    ${p.history.length ? `<div><h3>Since Oct 2026</h3>${p.history.slice(0, 8).map((h) => `<p class="note"><b>${fmtDate(h.date)}</b> · ${esc(h.text)}</p>`).join('')}</div>` : ''}`;
+}
+function fmtElectionDate(d: string) { return d.length >= 10 ? fmtDate(d) : d.length === 7 ? new Date(d + '-15').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : d; }
 
 function kv(label: string, value: string, note = '', cls = '') {
   return `<div class="kv"><span>${label}</span><b class="${cls}">${value}</b>${note ? `<small>${note}</small>` : ''}</div>`;
@@ -328,6 +383,12 @@ function countryView(code: string): string {
   if (c.headOfState || c.headOfGovernment) {
     h += `<div><h3>Leadership on 1 Oct 2026</h3><div class="leaders">${leader(c.headOfStateOffice, c.headOfState, 'Head of state')}${sameLeader ? '' : leader(c.headOfGovernmentOffice, c.headOfGovernment, 'Head of government')}</div>
       <p class="src">${c.leaderSource === 'checked' ? `Checked against news reports${c.leaderSourceUrl?.startsWith('http') ? ` · <a href="${esc(c.leaderSourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}` : 'Source: Wikidata'}</p></div>`;
+    const pol = st?.pol[code];
+    if (pol && (pol.head.game || pol.state.game)) {
+      h += `<p class="note"><b>Now (game):</b> ${pol.state.game ? `head of state ${esc(pol.state.name)}${pol.state.party ? ` (${esc(pol.state.party)})` : ''}` : ''}${pol.state.game && pol.head.game && pol.head.name !== pol.state.name ? '; ' : ''}${pol.head.game && pol.head.name !== pol.state.name ? `head of government ${esc(pol.head.name)}${pol.head.party ? ` (${esc(pol.head.party)})` : ''}` : ''}. See the Politics tab.</p>`;
+    }
+    const nextE = pol?.upcoming[0];
+    if (nextE) h += `<p class="note">Next election: <b>${esc(fmtElectionDate(nextE.date))}</b> · ${esc(nextE.body)}${nextE.type === 'executive' ? ' (president)' : ''}</p>`;
   }
   h += `<div class="grid">
     ${kv('Capital', esc(c.capital || '—'))}
@@ -560,6 +621,7 @@ function militaryView(): string {
     ${kv('Air and sea strength', Math.round(airNavalPower(n)).toLocaleString('en-US'), 'game model')}
     ${(() => { const g = annexedArea(sc, st!, n.code), l = occupiedArea(sc, st!, n.code).km2; return g > 1 || l > 1 ? kv('Territory since Oct 2026', `${g > 1 ? '+' + Math.round(g).toLocaleString('en-US') : ''}${g > 1 && l > 1 ? ' / ' : ''}${l > 1 ? '−' + Math.round(l).toLocaleString('en-US') : ''} km²`, 'gained in peace settlements / held by others · game model') : ''; })()}
   </div>
+  ${claimsSection()}
   ${forcesTable(n.code)}
   <div><h3>Readiness (game model)</h3><div class="meter" style="--c:${n.readiness < 40 ? 'var(--bad)' : 'var(--good)'}"><i style="width:${n.readiness}%"></i></div>
     <p class="note" style="margin-top:6px">Pay for ${people(n.active)} troops costs about ${money(pay)} a year; the rest of the defence budget, ${money(Math.max(0, total - pay))}, buys and maintains equipment. Equipment numbers drift towards what that budget can sustain.</p></div>
@@ -610,15 +672,20 @@ function paintWar() {
   if (!st) return;
   const front = css('--front');
   const gameWar = new Set(activeWars(st).filter((w) => w.origin === 'game').flatMap((w) => [...w.attackers, ...w.defenders]));
+  const claimCol = css('--claim');
+  const picks = new Set(claimPicks || []);
+  // Claims shown: yours and those on your land (all claims while choosing provinces).
+  const shown = new Set((st.war.claims || []).filter((k) => claimPicks || k.by === st!.player || ownerOf(sc, st!, k.region) === st!.player).map((k) => k.region));
   globe.paintRegions((i) => {
     const c = st!.war.ctl[i], r = sc.regions[i], own = ownerOf(sc, st!, i);
     const start = r.occupied?.share || 0;
-    if (!c || c.by === own) return ['#000000', 0];
+    if (picks.has(i)) return [css('--accent'), 0.8];
+    if (!c || c.by === own) return shown.has(i) ? [claimCol, 0.6] : ['#000000', 0];
     const changed = own !== r.country || settledControl.size > 0 || Math.abs(c.share - (r.occupied?.by === c.by ? start : 0)) > 0.01;
     return changed || gameWar.has(own) ? [front, 0.25 + 0.5 * c.share] : ['#000000', 0];
   });
   syncTerritory();
-  globe.showRegionBorders([...new Set(activeWars(st).flatMap((w) => [...w.attackers, ...w.defenders]))]);
+  if (!claimPicks) globe.showRegionBorders([...new Set(activeWars(st).flatMap((w) => [...w.attackers, ...w.defenders]))]);
 }
 
 const RANKS: Record<string, { label: string; get: (n: Nation) => number; fmt: (v: number) => string }> = {
@@ -676,6 +743,80 @@ function toast(text: string) {
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { el.hidden = true; }, 4200);
 }
+// ---- Territorial claims: tap provinces on the globe, then publish the claim -------------------------
+let claimPicks: number[] | null = null;
+function startClaim(target?: string) {
+  if (!st) return;
+  claimPicks = [];
+  globe.regionPick = true;
+  globe.select(null);
+  globe.showRegionBorders(Object.keys(sc.countries).filter((c) => c !== st!.player));
+  $('sheet').hidden = true;
+  if (target) globe.flyTo(target);
+  renderClaimbar(); paintWar(); updateInsets();
+}
+function endClaim() {
+  claimPicks = null;
+  globe.regionPick = false;
+  $('claimbar').hidden = true;
+  $('sheet').hidden = false;
+  paintWar(); renderSheet(); updateInsets();
+}
+function onRegionPick(ri: number | null) {
+  if (!st || !claimPicks || ri === null) return;
+  const own = ownerOf(sc, st, ri);
+  if (own === st.player) { toast(`${sc.regions[ri].name} is already yours.`); return; }
+  if (claimsBy(sc, st, st.player).some((k) => k.region === ri)) { toast(`You already claim ${sc.regions[ri].name}.`); return; }
+  const k = claimPicks.indexOf(ri);
+  if (k >= 0) claimPicks.splice(k, 1); else claimPicks.push(ri);
+  renderClaimbar(); paintWar();
+}
+function renderClaimbar() {
+  if (!st || !claimPicks) return;
+  const bar = $('claimbar');
+  bar.hidden = false;
+  const byOwner = new Map<string, string[]>();
+  for (const i of claimPicks) { const o = ownerOf(sc, st, i); byOwner.set(o, [...(byOwner.get(o) || []), sc.regions[i].name]); }
+  bar.innerHTML = `<b>Claim territory</b>
+    <div class="picks">${claimPicks.length ? [...byOwner].map(([o, names]) => `${flagImg(sc.countries[o], '')}<b>${esc(sc.countries[o]?.name || o)}:</b> ${names.map(esc).join(', ')}`).join('<br>') : 'Turn the globe to the country and tap the states or provinces you want. Tap again to remove one.'}</div>
+    ${claimPicks.length ? '<p class="note">Claiming another country\'s land in public will damage relations with it and its allies.</p>' : ''}
+    <div class="row"><button class="btn small" data-claim="cancel">Cancel</button><button class="btn small danger" data-claim="publish" ${claimPicks.length ? '' : 'disabled'}>Stake claim${claimPicks.length > 1 ? ` to ${claimPicks.length} provinces` : ''}</button></div>`;
+}
+function publishClaims() {
+  if (!st || !claimPicks?.length) return;
+  const me = st.player;
+  const byOwner = stakeClaims(sc, st, me, claimPicks);
+  const texts: string[] = [];
+  for (const [o, names] of byOwner) {
+    // One-off reaction to the announcement (MODEL); the standing claim also weighs on relations.
+    shiftRelation(st, me, o, -5);
+    const allies = allyCountries(sc, st, o).filter((x) => x !== me);
+    for (const a of allies) shiftRelation(st, me, a, -2);
+    const on = sc.countries[o]?.name || o;
+    texts.push(`You publicly claimed ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''} from ${on}. ${on} rejects the claim${allies.length ? `; its allies are alarmed` : ''}.`);
+  }
+  for (const t of texts) st.news.unshift({ date: st.date, text: t, tone: 'bad' });
+  toast(texts.join(' '));
+  save();
+  endClaim();
+}
+function claimsSection(): string {
+  if (!st) return '';
+  const me = st.player;
+  const mine = new Map<string, number[]>();
+  for (const k of claimsBy(sc, st, me)) { const o = ownerOf(sc, st, k.region); mine.set(o, [...(mine.get(o) || []), k.region]); }
+  const onMe = new Map<string, number[]>();
+  for (const k of claimsOn(sc, st, me)) onMe.set(k.by, [...(onMe.get(k.by) || []), k.region]);
+  const names = (rs: number[]) => rs.map((i) => esc(sc.regions[i].name)).join(', ');
+  return `<div><h3>Territorial claims</h3>
+    <p class="note">Stake a public claim to another country's states or provinces. Claims hurt relations while they stand; in a war your forces push for claimed provinces, and at peace you keep any claimed province you hold at least a quarter of (others need half). Game model.</p>
+    <div class="row"><button class="btn small primary" data-claim="start">Claim territory</button></div>
+    ${mine.size || onMe.size ? `<div class="claimlist">
+      ${[...mine].map(([o, rs]) => `<div class="item"><span>${flagImg(sc.countries[o], '')}<b>Your claims on ${esc(sc.countries[o]?.name || o)}</b></span><span class="note">${names(rs)}</span><div class="row"><button class="btn small" data-claim="renounce:${o}">Renounce</button></div></div>`).join('')}
+      ${[...onMe].map(([b, rs]) => `<div class="item"><span>${flagImg(sc.countries[b], '')}<b>${esc(sc.countries[b]?.name || b)} claims your land</b></span><span class="note">${names(rs)}</span></div>`).join('')}
+    </div>` : ''}</div>`;
+}
+
 function runAction(action: DiploAction, target: string) {
   if (!st) return;
   const r = doAction(sc, st, action, target);
@@ -696,6 +837,7 @@ function relationsBlock(code: string): string {
   if (p.trade) reasons.push(`Trade ties: +${p.trade}`);
   if (p.designation) reasons.push(`${esc(p.designation.name)}: ${p.designation.v}`);
   if (p.sanctions) reasons.push(`Sanctions: ${p.sanctions}`);
+  if (p.claims) reasons.push(`Territorial claims: ${p.claims}`);
   if (p.noRelations) reasons.push('No diplomatic relations: −30');
   if (p.hostility) reasons.push(`${p.hostility.level === 'war' ? 'At war' : 'Hostile'}: ${esc(p.hostility.note)}`);
   if (p.changes) reasons.push(`Your actions since Oct 2026: ${p.changes >= 0 ? '+' : ''}${p.changes}`);
@@ -720,6 +862,7 @@ function relationsBlock(code: string): string {
       ${isSanctioned ? `<button class="btn small" data-diplo="lift:${code}">Lift ${isSanctioned.level === 'comprehensive' ? 'embargo' : 'sanctions'}</button>` : `<button class="btn small danger" data-diplo="sanction:${code}">Sanction</button>`}
       ${isSanctioned?.level === 'comprehensive' ? '' : `<button class="btn small danger" data-diplo="embargo:${code}">Full embargo</button>`}
       ${noRel ? '' : `<button class="btn small danger" data-diplo="cut:${code}">Cut relations</button>`}
+      <button class="btn small danger" data-claim="start:${code}">Claim provinces</button>
       ${atWar(st, st.player, code) ? '<span class="tag war">At war</span>' : `<button class="btn small danger" data-war="declare:${code}">Declare war</button>`}
     </div></div>`;
 }
@@ -802,7 +945,7 @@ function tick() {
         const relevant = (x: { involves: string[]; major?: boolean }) => x.major || x.involves.some((c) => c === st!.player || (allies.has(c) && x.involves.length > 1)) || x.involves.some((c) => (st!.nations[c]?.gdp || 0) > 1500);
         const world = [
           ...stepMonth(st, sc), ...diplomacyMonth(sc, st),
-          ...stepWars(sc, st).filter(relevant), ...aiMonth(sc, st).filter(relevant), ...unscMonth(sc, st).filter(relevant),
+          ...stepWars(sc, st).filter(relevant), ...aiMonth(sc, st).filter(relevant), ...unscMonth(sc, st).filter(relevant), ...politicsMonth(sc, st).filter(relevant),
         ].map((x) => ({ text: x.text, tone: x.tone }));
         st.date = next;
         recordHistory(st);
@@ -822,7 +965,14 @@ function tick() {
 // Save / load (browser storage; per device)
 function save() { try { if (st) localStorage.setItem(SAVE_KEY, JSON.stringify(st)); } catch { /* storage full or blocked */ } }
 function loadSave(): GameState | null {
-  try { const s = localStorage.getItem(SAVE_KEY); const g = s ? (JSON.parse(s) as GameState) : null; return g && g.version === 4 && g.diplo && g.war && g.unsc && sc.countries[g.player] ? g : null; } catch { return null; }
+  try {
+    const s = localStorage.getItem(SAVE_KEY) || localStorage.getItem(OLD_SAVE_KEY);
+    const g = s ? (JSON.parse(s) as GameState) : null;
+    if (!g || !g.diplo || !g.war || !g.unsc || !sc.countries[g.player]) return null;
+    // Saves from phase 5 (version 4): add politics from the 1 Oct 2026 data.
+    if ((g.version as number) === 4) { g.pol = initPolitics(sc); g.war.claims ||= []; g.version = 5; }
+    return g.version === 5 && g.pol ? g : null;
+  } catch { return null; }
 }
 
 function startGame(g: GameState) {
@@ -830,6 +980,7 @@ function startGame(g: GameState) {
   bindUnsc(st);
   st.war.truces ||= {};
   st.war.owner ||= {};
+  st.war.claims ||= [];
   // Saves from before borders moved: settle wars that already ended on their final lines.
   for (const w of st.war.wars) if (w.ended && !w.ceded) { settle(sc, st as Parameters<typeof settle>[1], w); const t = settlementText(sc, w); if (t) w.outcome = (w.outcome || '') + ' ' + t; }
   territoryKey = '';
@@ -847,7 +998,7 @@ function startGame(g: GameState) {
 // Events
 document.addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
-  const el = t.closest<HTMLElement>('[data-act],[data-tab],[data-mode],[data-speed],[data-focus],[data-pick],[data-diplo],[data-offer],[data-war],[data-unvote]');
+  const el = t.closest<HTMLElement>('[data-act],[data-tab],[data-mode],[data-speed],[data-focus],[data-pick],[data-diplo],[data-offer],[data-war],[data-unvote],[data-claim],[data-pol]');
   if (!el) return;
   if (el.dataset.pick) {
     pickCode = el.dataset.pick; globe.select(pickCode); globe.flyTo(pickCode); recolor(); renderStart(($('search') as HTMLInputElement).value);
@@ -863,7 +1014,7 @@ document.addEventListener('click', (e) => {
   } else if (el.dataset.focus) {
     focus = el.dataset.focus; focusArea = null; tab = 'country'; sheetMin = false; globe.select(focus); globe.flyTo(focus); recolor(); renderSheet();
   } else if (el.dataset.act === 'lead' && pickCode) {
-    const g = newGame(sc, pickCode); g.diplo = initDiplomacy(sc); g.war = initWars(sc); g.unsc = initUnsc(); startGame(g);
+    const g = newGame(sc, pickCode); g.diplo = initDiplomacy(sc); g.war = initWars(sc); g.unsc = initUnsc(); g.pol = initPolitics(sc); startGame(g);
   } else if (el.dataset.act === 'resume') {
     const g = loadSave(); if (g) startGame(g);
   } else if (el.dataset.act === 'home' && st) {
@@ -875,6 +1026,20 @@ document.addEventListener('click', (e) => {
     if (action === 'cut' && el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to confirm'; return; }
     if (action === 'leave' && el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to leave'; return; }
     runAction(action as DiploAction, target);
+  } else if (el.dataset.pol === 'snap' && st) {
+    const r = callSnapElection(sc, st);
+    st.news.unshift({ date: st.date, text: r.text, tone: r.ok ? undefined : 'bad' }); toast(r.text); save(); renderSheet();
+  } else if (el.dataset.claim && st) {
+    const [action, arg] = el.dataset.claim.split(':');
+    if (action === 'start') startClaim(arg);
+    else if (action === 'cancel') endClaim();
+    else if (action === 'publish') publishClaims();
+    else if (action === 'renounce' && arg) {
+      const n = renounceClaims(sc, st, st.player, arg);
+      shiftRelation(st, st.player, arg, 4);
+      const t = `You renounced your claim to ${n} province${n === 1 ? '' : 's'} of ${sc.countries[arg]?.name || arg}.`;
+      st.news.unshift({ date: st.date, text: t, tone: 'good' }); toast(t); save(); paintWar(); renderSheet();
+    }
   } else if (el.dataset.war && st) {
     const [action, arg] = el.dataset.war.split(':');
     if (action === 'declare') {
@@ -948,7 +1113,7 @@ async function boot() {
     const cur = worstTier.get(l);
     if (!cur || TIER_ORDER.indexOf(c.tier) < TIER_ORDER.indexOf(cur)) worstTier.set(l, c.tier);
   }
-  globe = new Globe($<HTMLCanvasElement>('globe'), $<HTMLCanvasElement>('labels'), sc, globeTheme(), { onPick });
+  globe = new Globe($<HTMLCanvasElement>('globe'), $<HTMLCanvasElement>('labels'), sc, globeTheme(), { onPick, onRegionPick });
   recolor();
   renderModes();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { globe.setTheme(globeTheme()); recolor(); renderModes(); });

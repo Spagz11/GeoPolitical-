@@ -67,7 +67,7 @@ export function initDiplomacy(sc: Scenario): DiploState {
 }
 
 // ---- Relations ---------------------------------------------------------------------------------
-export interface RelationParts { voting: number | null; blocs: { id: string; w: number }[]; designation: { name: string; v: number } | null; sanctions: number; hostility: { level: string; note: string } | null; noRelations: boolean; trade: number; changes: number; total: number }
+export interface RelationParts { voting: number | null; blocs: { id: string; w: number }[]; designation: { name: string; v: number } | null; sanctions: number; claims: number; hostility: { level: string; note: string } | null; noRelations: boolean; trade: number; changes: number; total: number }
 
 /** Shares of A's trade with B (0–1). */
 function tradeShare(sc: Scenario, a: string, b: string) {
@@ -95,14 +95,19 @@ export function relationParts(sc: Scenario, st: GameState & { diplo: DiploState 
     const last = wars.filter(between);
     if (last.length && last.every((w) => w.ended)) h = { ...h, level: 'hostile', note: `ceasefire since ${last.map((w) => w.ended!).sort().pop()!.slice(0, 7)} after ${h.note.replace(/\.$/, '')}` };
   }
+  // Public territorial claims either way (MODEL: −12, −2 per extra province, at most −40).
+  const wst = (st as { war?: { claims?: { by: string; region: number }[]; owner?: Record<number, string> } }).war;
+  const ownerOf = (i: number) => wst?.owner?.[i] ?? sc.regions[i].country;
+  const nClaims = (wst?.claims || []).filter((c) => (c.by === a && ownerOf(c.region) === b) || (c.by === b && ownerOf(c.region) === a)).length;
+  const claims = nClaims ? -Math.min(40, 12 + 2 * (nClaims - 1)) : 0;
   const des = sc.diplomacy.designations.find((x) => (x.by === a && x.list.includes(b)) || (x.by === b && x.list.includes(a)));
   const noRel = d.noRel.includes(pair(a, b));
   const trade = Math.round(Math.min(10, (tradeShare(sc, a, b) + tradeShare(sc, b, a)) * 40));
   const changes = d.rel[pair(a, b)] || 0;
-  let total = (voting ?? 0) + blocSum + (des ? des.penalty : 0) + Math.max(-40, sanc) + (noRel ? -30 : 0) + trade + changes;
+  let total = (voting ?? 0) + blocSum + (des ? des.penalty : 0) + Math.max(-40, sanc) + (noRel ? -30 : 0) + trade + changes + claims;
   if (h) total = h.level === 'war' ? Math.min(total, -85) : total - 35;
   total = Math.max(-100, Math.min(100, Math.round(total)));
-  return { voting: voting === null ? null : Math.round(voting), blocs, designation: des ? { name: des.name, v: des.penalty } : null, sanctions: Math.max(-40, sanc), hostility: h ? { level: h.level, note: h.note } : null, noRelations: noRel, trade, changes: Math.round(changes), total };
+  return { voting: voting === null ? null : Math.round(voting), blocs, designation: des ? { name: des.name, v: des.penalty } : null, sanctions: Math.max(-40, sanc), claims, hostility: h ? { level: h.level, note: h.note } : null, noRelations: noRel, trade, changes: Math.round(changes), total };
 }
 export const relation = (sc: Scenario, st: GameState & { diplo: DiploState }, a: string, b: string) => relationParts(sc, st, a, b).total;
 

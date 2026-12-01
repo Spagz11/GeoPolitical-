@@ -1,0 +1,175 @@
+{
+  "_note": "Corrections to the politics data. chamber: country → Wikipedia article of the lower (or only) chamber where Wikidata is missing or wrong. names: country names used on Wikipedia that differ from ours. government: governing parties by article title where the infobox does not mark them. legislatures/elections: hand-checked entries with sources. partyLeaders: country → party name → leader where Wikidata's chairperson is wrong.",
+  "chamber": {
+    "UKR": "Verkhovna Rada",
+    "DEU": "Bundestag",
+    "CHN": "National People's Congress",
+    "MDV": "People's Majlis",
+    "GBR": "House of Commons of the United Kingdom",
+    "ARE": "Federal National Council",
+    "USA": "United States House of Representatives",
+    "NZL": "New Zealand House of Representatives",
+    "NLD": "House of Representatives (Netherlands)"
+  },
+  "names": {
+    "Gambia": "GMB",
+    "The Gambia": "GMB",
+    "Micronesia": "FSM",
+    "Federated States of Micronesia": "FSM",
+    "Czech Republic": "CZE",
+    "Czechia": "CZE",
+    "Ivory Coast": "CIV",
+    "Côte d'Ivoire": "CIV",
+    "Republic of the Congo": "COG",
+    "Congo": "COG",
+    "Democratic Republic of the Congo": "COD",
+    "DR Congo": "COD",
+    "East Timor": "TLS",
+    "Timor-Leste": "TLS",
+    "Eswatini": "SWZ",
+    "Swaziland": "SWZ",
+    "North Macedonia": "MKD",
+    "Cape Verde": "CPV",
+    "Cabo Verde": "CPV",
+    "Myanmar": "MMR",
+    "Burma": "MMR",
+    "United States": "USA",
+    "United Kingdom": "GBR",
+    "Russia": "RUS",
+    "South Korea": "KOR",
+    "North Korea": "PRK",
+    "Vietnam": "VNM",
+    "Laos": "LAO",
+    "Syria": "SYR",
+    "Iran": "IRN",
+    "Bolivia": "BOL",
+    "Venezuela": "VEN",
+    "Tanzania": "TZA",
+    "Moldova": "MDA",
+    "Brunei": "BRN",
+    "Palestine": "PSE",
+    "State of Palestine": "PSE",
+    "Vatican City": "VAT",
+    "São Tomé and Príncipe": "STP",
+    "Sao Tome and Principe": "STP",
+    "Bahamas": "BHS",
+    "The Bahamas": "BHS",
+    "Saint Kitts and Nevis": "KNA",
+    "Saint Lucia": "LCA",
+    "Saint Vincent and the Grenadines": "VCT",
+    "Netherlands": "NLD",
+    "Philippines": "PHL",
+    "Taiwan": "TWN",
+    "Kosovo": "XKX",
+    "Turkey": "TUR",
+    "Türkiye": "TUR",
+    "Bosnia and Herzegovina": "BIH",
+    "United Arab Emirates": "ARE",
+    "Central African Republic": "CAF",
+    "Dominican Republic": "DOM",
+    "Comoros": "COM",
+    "Maldives": "MDV",
+    "Marshall Islands": "MHL",
+    "Solomon Islands": "SLB"
+  },
+  "government": {},
+  "legislatures": {
+    "IDN": {
+      "groups": [
+        {
+          "name": "PDI-P",
+          "link": "Indonesian Democratic Party of Struggle",
+          "seats": 110,
+          "color": "#c4161c",
+          "side": "opposition"
+        },
+        {
+          "name": "Golkar",
+          "link": "Golkar",
+          "seats": 102,
+          "color": "#ffde00",
+          "side": "government"
+        },
+        {
+          "name": "Gerindra",
+          "link": "Gerindra Party",
+          "seats": 86,
+          "color": "#a52a2a",
+          "side": "government"
+        },
+        {
+          "name": "NasDem",
+          "link": "NasDem Party",
+          "seats": 69,
+          "color": "#27408b",
+          "side": "support"
+        },
+        {
+          "name": "PKB",
+          "link": "National Awakening Party",
+          "seats": 68,
+          "color": "#00a651",
+          "side": "government"
+        },
+        {
+          "name": "PKS",
+          "link": "Prosperous Justice Party",
+          "seats": 53,
+          "color": "#f47c20",
+          "side": "support"
+        },
+        {
+          "name": "PAN",
+          "link": "National Mandate Party",
+          "seats": 48,
+          "color": "#0073c5",
+          "side": "government"
+        },
+        {
+          "name": "Democratic",
+          "link": "Democratic Party (Indonesia)",
+          "seats": 44,
+          "color": "#2a3f99",
+          "side": "government"
+        }
+      ],
+      "seats": 580,
+      "vacant": 0,
+      "_source": "Seats from the 2024 Indonesian legislative election (https://en.wikipedia.org/wiki/2024_Indonesian_legislative_election); government and confidence-and-supply parties as listed in the House of Representatives (Indonesia) infobox, revision as of 1 Oct 2026."
+    }
+  },
+  "elections": [
+    {
+      "date": "2028-11-07",
+      "country": "USA",
+      "type": "executive",
+      "body": "President",
+      "article": "2028 United States presidential election",
+      "source": "Date fixed by federal law (3 U.S.C. § 1): the Tuesday after the first Monday in November"
+    },
+    {
+      "date": "2028-11-07",
+      "country": "USA",
+      "type": "legislative",
+      "body": "House of Representatives",
+      "article": "2028 United States House of Representatives elections",
+      "source": "Date fixed by federal law (2 U.S.C. § 7)"
+    },
+    {
+      "date": "2028-05-08",
+      "country": "PHL",
+      "type": "general",
+      "body": "President and House of Representatives",
+      "article": "2028 Philippine general election",
+      "source": "Constitution of the Philippines, art. VII sec. 4 and Omnibus Election Code: second Monday of May"
+    }
+  ],
+  "partyLeaders": {
+    "ITA": {
+      "Lega": {
+        "leader": "Matteo Salvini",
+        "source": "Federal secretary of Lega since December 2013 (https://en.wikipedia.org/wiki/Lega_Nord)"
+      }
+    }
+  }
+}

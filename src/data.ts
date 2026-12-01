@@ -139,6 +139,20 @@ export interface GlobeGeometry {
   meshIdx: Uint32Array;
 }
 
+export interface PartyGroup { name: string; link: string | null; seats: number; color: string | null; side: 'government' | 'opposition' | 'support' | null; position?: number; leader?: string }
+export interface Legislature {
+  name: string; article: string; revision: number; revisionDate: string; houseType: string; seats: number; termLength: string;
+  lastElection: string | null; nextElection: string | null; votingSystem: string; groups: PartyGroup[];
+}
+export interface ElectionEvent { date: string; country: string; type: 'executive' | 'legislative' | 'general' | 'referendum'; body: string; article: string; source: string }
+export interface Politics {
+  asOf: string;
+  sources: Record<string, string>;
+  legislatures: Record<string, Legislature>;
+  elections: ElectionEvent[];
+  regime: Record<string, { type: 'full democracy' | 'flawed democracy' | 'hybrid regime' | 'authoritarian'; score: number | null }>;
+}
+
 export interface Scenario {
   start: string;
   name: string;
@@ -154,14 +168,15 @@ export interface Scenario {
   military: Military;
   regions: Region[];
   regionGeo: GlobeGeometry;
+  politics: Politics;
 }
 
 const base = import.meta.env.BASE_URL;
 
 export async function loadScenario(onProgress?: (p: number) => void): Promise<Scenario> {
   let done = 0;
-  const tick = () => onProgress?.(++done / 11);
-  const [countriesJson, units, bin, conflicts, situation, economy, trade, diplomacy, military, regions, regionBin] = await Promise.all([
+  const tick = () => onProgress?.(++done / 12);
+  const [countriesJson, units, bin, conflicts, situation, economy, trade, diplomacy, military, regions, regionBin, politics] = await Promise.all([
     fetch(base + 'data/countries.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/units.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/globe.bin').then((r) => r.arrayBuffer()).finally(tick),
@@ -173,6 +188,7 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     fetch(base + 'data/military.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/regions.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/regions.bin').then((r) => r.arrayBuffer()).finally(tick),
+    fetch(base + 'data/politics.json').then((r) => r.json()).finally(tick),
   ]);
   return {
     start: countriesJson.scenario.start,
@@ -189,6 +205,7 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     military,
     regions,
     regionGeo: parseGlobe(regionBin),
+    politics,
   };
 }
 

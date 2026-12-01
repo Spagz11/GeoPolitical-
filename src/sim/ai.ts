@@ -10,7 +10,7 @@
 import type { Scenario } from '../data';
 import { relation, membersOf, type DiploState } from './diplomacy';
 import { flowKey, sanctioned, deficitPct, debtPct, type GameState } from './model';
-import { declareWar, warsOf, landPower, makePeace, acceptsPeace, type WarState } from './war';
+import { declareWar, warsOf, landPower, makePeace, acceptsPeace, ownerOf, stakeClaims, claimsBy, type WarState } from './war';
 
 type St = GameState & { diplo: DiploState; war: WarState };
 export interface AiNews { text: string; tone?: 'good' | 'bad'; involves: string[]; major: boolean }
@@ -107,8 +107,14 @@ export function aiMonth(sc: Scenario, st: St): AiNews[] {
         && !shielded(sc, st, x, c));
       if (prey.length) {
         const x = prey[Math.floor(Math.random() * prey.length)];
+        // War goals: claim the target's border provinces first, unless claims already stand.
+        if (!claimsBy(sc, st, c, x).length) {
+          const border = borderRegions(sc, st, c, x).slice(0, 3);
+          if (border.length) stakeClaims(sc, st, c, border);
+        }
+        const goals = claimsBy(sc, st, c, x).map((k) => sc.regions[k.region].name);
         const { war, joined } = declareWar(sc, st, c, x);
-        news.push({ text: `${name(sc, c)} attacks ${name(sc, x)}.${joined.length ? ` ${joined.map((j) => name(sc, j)).join(', ')} join the war in its defence.` : ''}`, tone: 'bad', involves: [...war.attackers, ...war.defenders], major: true });
+        news.push({ text: `${name(sc, c)} attacks ${name(sc, x)}${goals.length ? `, claiming ${goals.slice(0, 3).join(', ')}` : ''}.${joined.length ? ` ${joined.map((j) => name(sc, j)).join(', ')} join the war in its defence.` : ''}`, tone: 'bad', involves: [...war.attackers, ...war.defenders], major: true });
       }
     }
 
@@ -143,6 +149,16 @@ export function aiMonth(sc: Scenario, st: St): AiNews[] {
     news.push({ text: 'Armenia formally withdraws from the Collective Security Treaty Organization.', involves: ['ARM', 'RUS'], major: true });
   }
   return news;
+}
+
+/** Provinces of `target` that touch provinces `c` owns, largest first. */
+function borderRegions(sc: Scenario, st: St, c: string, target: string) {
+  const out: number[] = [];
+  sc.regions.forEach((r, i) => {
+    if (ownerOf(sc, st, i) !== target) return;
+    if (r.neighbors.some((j) => ownerOf(sc, st, j) === c)) out.push(i);
+  });
+  return out.sort((a, b) => sc.regions[b].areaKm2 - sc.regions[a].areaKm2);
 }
 
 /** How an AI country at war with the player answers a peace offer. */

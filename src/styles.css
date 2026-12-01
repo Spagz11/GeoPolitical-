@@ -18,6 +18,7 @@
   --border: #f4f1e8;
   --select: #ffffff;
   --front: #ff4d42;
+  --claim: #9b59d0;
   --admin: #ff9f43;
   --label: #ffffff;
   --label-halo: rgba(6, 12, 18, 0.72);
@@ -34,7 +35,7 @@
     --bg: #0b1218; --ocean: #0a1b2b; --ocean-edge: #24435f; --atmosphere: #4f8fc4;
     --surface: rgba(16, 24, 31, 0.94); --surface-2: #19242e; --text: #e6edf3; --muted: #8d9cab; --line: #26343f;
     --accent: #4f8fff; --accent-ink: #06121f; --good: #3fbf86; --bad: #ef6a5e; --warn: #e0a84a;
-    --border: #f4f1e8; --select: #ffffff; --front: #ff5a4f; --admin: #ffa64d; --label: #ffffff; --label-halo: rgba(6, 12, 18, 0.75); --nodata: #2f3a44;
+    --border: #f4f1e8; --select: #ffffff; --front: #ff5a4f; --claim: #b57be6; --admin: #ffa64d; --label: #ffffff; --label-halo: rgba(6, 12, 18, 0.75); --nodata: #2f3a44;
     --shadow: 0 8px 30px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.4);
     --ramp-lo: #1c2a35; --ramp-hi: #7fb8ff;
     color-scheme: dark;
@@ -44,7 +45,7 @@
   --bg: #0b1218; --ocean: #0a1b2b; --ocean-edge: #24435f; --atmosphere: #4f8fc4;
   --surface: rgba(16, 24, 31, 0.94); --surface-2: #19242e; --text: #e6edf3; --muted: #8d9cab; --line: #26343f;
   --accent: #4f8fff; --accent-ink: #06121f; --good: #3fbf86; --bad: #ef6a5e; --warn: #e0a84a;
-  --border: #f4f1e8; --select: #ffffff; --front: #ff5a4f; --admin: #ffa64d; --label: #ffffff; --label-halo: rgba(6, 12, 18, 0.75); --nodata: #2f3a44;
+  --border: #f4f1e8; --select: #ffffff; --front: #ff5a4f; --claim: #b57be6; --admin: #ffa64d; --label: #ffffff; --label-halo: rgba(6, 12, 18, 0.75); --nodata: #2f3a44;
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.4);
   --ramp-lo: #1c2a35; --ramp-hi: #7fb8ff;
   color-scheme: dark;
@@ -261,3 +262,29 @@ select { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px soli
 .vote.yes { background: var(--good); } .vote.no { background: var(--bad); } .vote.abstain { background: var(--line); }
 .tag.war { background: var(--bad); color: #fff; }
 #unkind, #untarget { max-width: 100%; min-width: 0; flex: 1 1 140px; }
+
+/* ---------- Territorial claim mode ---------- */
+#claimbar { position: absolute; z-index: 7; left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); padding: 12px 14px; border-radius: 16px; display: grid; gap: 8px; }
+#claimbar b { font-size: 14px; }
+#claimbar .picks { font-size: 12.5px; color: var(--muted); max-height: 64px; overflow-y: auto; }
+#claimbar .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+@media (min-width: 760px) { #claimbar { right: auto; width: 400px; } }
+.claimlist { display: grid; gap: 6px; }
+.claimlist .item { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }
+
+/* ---------- Politics ---------- */
+.hemi { width: 100%; max-width: 340px; display: block; margin: 4px auto 0; }
+.hemi-n { font: 800 18px var(--display); fill: var(--text); }
+.hemi-l { font-size: 7px; fill: var(--muted); }
+.parties { display: grid; gap: 4px; margin-top: 6px; }
+.party { display: grid; grid-template-columns: 12px 1fr auto auto; gap: 8px; align-items: center; font-size: 13px; }
+.party i { width: 12px; height: 12px; border-radius: 3px; }
+.party small { color: var(--muted); }
+.leaders2 { display: grid; gap: 8px; }
+.lrow { display: grid; gap: 1px; }
+.lrow span { font-size: 12px; color: var(--muted); }
+.lrow small { font-size: 12px; color: var(--muted); }
+.elist { display: grid; gap: 6px; }
+.erow { display: grid; grid-template-columns: 96px 1fr; gap: 2px 10px; font-size: 13px; }
+.erow small { grid-column: 2; color: var(--muted); font-size: 11.5px; }
+#claimbar img, .claimlist img { width: 20px; height: 14px; border-radius: 2px; object-fit: cover; vertical-align: -2px; margin-right: 6px; }

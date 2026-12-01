@@ -9,6 +9,7 @@ import { FORCE_KEYS } from '../data';
 import type { DiploState } from './diplomacy';
 import type { WarState } from './war';
 import type { UnscState } from './unsc';
+import type { PolMap } from './politics';
 
 // ---- Budget ----------------------------------------------------------------------------------
 export const BUDGET_KEYS = ['defense', 'welfare', 'health', 'education', 'infrastructure', 'administration'] as const;
@@ -95,7 +96,7 @@ export interface Nation {
 export interface SanctionState { by: string; target: string; level: 'comprehensive' | 'broad' | 'partial'; since: string; player?: boolean }
 
 export interface GameState {
-  version: 4;
+  version: 5;
   date: string; // ISO yyyy-mm-dd
   player: string;
   nations: Record<string, Nation>;
@@ -113,6 +114,7 @@ export interface GameState {
   diplo: DiploState;
   war: WarState;
   unsc: UnscState;
+  pol: PolMap;
 }
 
 const num = (c: Country, k: keyof Country['stats']) => c.stats[k]?.v;
@@ -270,7 +272,7 @@ export function newGame(sc: Scenario, player: string): GameState {
   }
   const ecb = sc.economy.euroArea.find((x) => sc.economy.policyRate[x]);
   return {
-    version: 4,
+    version: 5,
     date: sc.start,
     player,
     nations,
@@ -283,6 +285,7 @@ export function newGame(sc: Scenario, player: string): GameState {
     flowMods: {},
     diplo: undefined as unknown as DiploState, // set by initDiplomacy() in main
     war: undefined as unknown as WarState, // set by initWars() in main
+    pol: undefined as unknown as PolMap, // set by initPolitics() in main
     unsc: undefined as unknown as UnscState, // set by initUnsc() in main
     news: [{ date: sc.start, text: `${leader ? leader + ' leads ' : 'You lead '}${p.name}. The IMF expects the world economy to grow ${worldGrowth(nations).toFixed(1)}% this year. Brent crude is $${pol.oil.brent.toFixed(2)} a barrel with the Strait of Hormuz closed.` }],
   };

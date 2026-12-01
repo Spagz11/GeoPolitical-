@@ -32,10 +32,12 @@ seeded from real, sourced data, with modelled values labelled as such.
 - UN Security Council: real members and terms, rotating presidency, drafts, votes and P5 vetoes, yearly elections.
 - Still to add: bases and deployments abroad, arms sales (SIPRI transfers), supply and terrain, naval blockades, nuclear use and deterrence, General Assembly votes.
 
-## 0.6 — Domestic politics
-- Real parties, parliament seat counts and scheduled election dates.
-- Elections, coalitions, leadership challenges, protests, coups.
-- Leader traits and term limits; succession.
+## 0.6 — Domestic politics (done)
+- Lower house of every country with seats by party (158 countries), governing parties, last and next election, voting system; party colours, left–right alignment and leaders from Wikidata.
+- Scheduled national elections from the 2026–2027 electoral calendars; regime type from the EIU Democracy Index 2025.
+- Elections driven by approval (vote swings, winner's bonus under first-past-the-post, mid-term losses), coalition building, term limits, leadership challenges, protests, snap elections and coups.
+- Territorial claims: stake public claims on other countries' provinces from the globe; claims hurt relations, steer war goals and decide what a peace settlement keeps. AI countries claim land before attacking.
+- Still to add: upper houses and indirect presidential elections, named candidates, policy platforms that change what a new government does, referendums, real opinion polls as the starting approval.
 
 ## 0.7 — Regions
 - First-level regions (states, provinces) from Natural Earth admin-1, with population and output, so wars, unrest and secession happen region by region.

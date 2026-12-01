@@ -31,6 +31,8 @@ export interface GlobeTheme {
 export interface GlobeEvents {
   /** A tap on the globe: the country (de jure) under the finger, and the map unit hit. */
   onPick(countryCode: string | null, unitIndex: number | null): void;
+  /** In province-picking mode (territorial claims): the province tapped. */
+  onRegionPick?(regionIndex: number | null): void;
 }
 
 // Heights above the surface (globe radius = 1 ≈ 6,371 km). Kept tiny so the camera can come down
@@ -63,6 +65,8 @@ export class Globe {
   // Territory that changed hands in peace settlements: annexed region → new owner. Countries that
   // gained or lost land get their borders drawn from province outlines instead of Natural Earth admin-0.
   private owner = new Map<number, string>();
+  /** When true, taps pick provinces instead of countries. */
+  regionPick = false;
   private redrawn = new Set<string>();
   private hiddenControl = new Set<number>();
   private annexData: Uint8Array;
@@ -571,6 +575,19 @@ export class Globe {
     }
     return inside;
   }
+  /** Province under a screen point. */
+  private regionAtScreen(px: number, py: number): number | null {
+    const ndc = new THREE.Vector2((px / this.w) * 2 - 1, -(py / this.h) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), 1), hit)) return null;
+    const [lon, lat] = toLonLat(hit);
+    // Smallest match first, so enclaves win over the province around them.
+    let best: number | null = null;
+    this.sc.regions.forEach((r, i) => { if (this.inRegion(i, lon, lat) && (best === null || r.areaKm2 < this.sc.regions[best].areaKm2)) best = i; });
+    return best;
+  }
   private pickCountry(px: number, py: number): { code: string | null; ui: number | null } {
     const ndc = new THREE.Vector2((px / this.w) * 2 - 1, -(py / this.h) * 2 + 1);
     const ray = new THREE.Raycaster();
@@ -666,8 +683,8 @@ export class Globe {
         if (now - lastTap < 300) { this.zoom(0.5); lastTap = 0; }
         else {
           lastTap = now;
-          const { code, ui } = this.pickCountry(p.x, p.y);
-          this.ev.onPick(code, ui);
+          if (this.regionPick) this.ev.onRegionPick?.(this.regionAtScreen(p.x, p.y));
+          else { const { code, ui } = this.pickCountry(p.x, p.y); this.ev.onPick(code, ui); }
         }
       }
       if (performance.now() - lastMove.t > 80) { this.vLon = this.vLat = 0; }

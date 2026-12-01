@@ -32,7 +32,10 @@ export interface WarState {
   truces: Record<string, number>;
   /** Regions annexed in peace settlements: region index → owner (when not the recognised country). */
   owner: Record<number, string>;
+  /** Public territorial claims: a country staking claim to a province another country owns. */
+  claims: Claim[];
 }
+export interface Claim { by: string; region: number; since: string }
 type St = GameState & { diplo: DiploState; war: WarState };
 
 const regionsOf = new Map<string, number[]>();
@@ -75,7 +78,7 @@ export function initWars(sc: Scenario): WarState {
     w.name = warName(sc, w);
     for (const c of [...w.attackers, ...w.defenders]) w.exhaustion[c] = 35; // MODEL: wars already years or months old
   }
-  return { wars, nextId: wars.length + 1, ctl, truces: {}, owner: {} };
+  return { wars, nextId: wars.length + 1, ctl, truces: {}, owner: {}, claims: [] };
 }
 function warName(sc: Scenario, w: War) {
   const n = (c: string) => sc.countries[c]?.name || c;
@@ -152,6 +155,7 @@ export function makePeace(sc: Scenario, st: St, w: War, outcome: string) {
   // MODEL: a ceasefire holds for at least three years between the parties.
   for (const a of w.attackers) for (const d of w.defenders) st.war.truces[a < d ? `${a}|${d}` : `${d}|${a}`] = st.months + 36;
   settle(sc, st, w);
+  pruneClaims(sc, st);
   const moved = settlementText(sc, w);
   if (moved) w.outcome += ' ' + moved;
   return moved;
@@ -179,12 +183,43 @@ export function settle(sc: Scenario, st: St, w: War) {
     const i = +k, o = ownerOf(sc, st, i);
     const so = sideOf(o), sb = sideOf(c.by);
     if (!so || !sb || so === sb) continue;
-    if (c.share >= 0.5) {
+    const claimed = (st.war.claims || []).some((x) => x.by === c.by && x.region === i);
+    if (c.share >= (claimed ? 0.25 : 0.5)) {
       if (c.by === sc.regions[i].country) delete st.war.owner[i]; else st.war.owner[i] = c.by;
       w.ceded[i] = c.by;
     }
     delete st.war.ctl[i];
   }
+}
+// ---- Territorial claims ------------------------------------------------------------------------------
+/** Claims by `by` (optionally only against provinces `owner` holds now). */
+export function claimsBy(sc: Scenario, st: St, by: string, owner?: string) {
+  return (st.war.claims || []).filter((c) => c.by === by && (!owner || ownerOf(sc, st, c.region) === owner));
+}
+/** Claims on provinces `owner` holds now. */
+export function claimsOn(sc: Scenario, st: St, owner: string) {
+  return (st.war.claims || []).filter((c) => ownerOf(sc, st, c.region) === owner && c.by !== owner);
+}
+/** Stake public claims; returns the countries whose provinces were claimed (with province names). */
+export function stakeClaims(sc: Scenario, st: St, by: string, regions: number[]) {
+  st.war.claims ||= [];
+  const byOwner = new Map<string, string[]>();
+  for (const i of regions) {
+    const o = ownerOf(sc, st, i);
+    if (o === by || st.war.claims.some((c) => c.by === by && c.region === i)) continue;
+    st.war.claims.push({ by, region: i, since: st.date });
+    byOwner.set(o, [...(byOwner.get(o) || []), sc.regions[i].name]);
+  }
+  return byOwner;
+}
+export function renounceClaims(sc: Scenario, st: St, by: string, owner: string) {
+  const before = (st.war.claims || []).length;
+  st.war.claims = (st.war.claims || []).filter((c) => !(c.by === by && ownerOf(sc, st, c.region) === owner));
+  return before - st.war.claims.length;
+}
+/** Claims that came true (the claimant now owns the province) are dropped. */
+export function pruneClaims(sc: Scenario, st: St) {
+  st.war.claims = (st.war.claims || []).filter((c) => ownerOf(sc, st, c.region) !== c.by && st.nations[c.by]);
 }
 /** Names of the provinces a settlement gave to `to`, largest first. */
 export function cededNames(sc: Scenario, w: War, to?: string) {
@@ -270,7 +305,9 @@ function moveFront(sc: Scenario, st: St, x: string, y: string, area: number) {
     const fr = frontier(sc, st, x, y);
     if (!fr.length) return;
     // Partly held regions first, then fresh ones.
-    const weight = (i: number) => (st.war.ctl[i]?.by === x ? 3 : 1);
+    // Partly held regions and provinces x has claimed are pushed hardest (its war goals).
+    const claimed = new Set((st.war.claims || []).filter((c) => c.by === x).map((c) => c.region));
+    const weight = (i: number) => (st.war.ctl[i]?.by === x ? 3 : 1) * (claimed.has(i) ? 3 : 1);
     const tot = fr.reduce((s, i) => s + weight(i), 0);
     for (const i of fr) {
       const r = sc.regions[i], c = st.war.ctl[i];
