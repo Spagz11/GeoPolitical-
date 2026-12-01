@@ -970,7 +970,19 @@ function loadSave(): GameState | null {
     const g = s ? (JSON.parse(s) as GameState) : null;
     if (!g || !g.diplo || !g.war || !g.unsc || !sc.countries[g.player]) return null;
     // Saves from phase 5 (version 4): add politics from the 1 Oct 2026 data.
-    if ((g.version as number) === 4) { g.pol = initPolitics(sc); g.war.claims ||= []; g.version = 5; }
+    if ((g.version as number) === 4) {
+      g.pol = initPolitics(sc); g.war.claims ||= []; g.version = 5;
+      // A save already past 2026: elections due before its date move on by whole terms (game).
+      const now = g.date.slice(0, 7);
+      for (const p of Object.values(g.pol)) for (const u of p.upcoming) {
+        if (u.date.slice(0, 7) >= now) continue;
+        const step = u.type === 'executive' ? 60 : 48;
+        let [y, m] = u.date.slice(0, 7).split('-').map(Number);
+        while (`${y}-${String(m).padStart(2, '0')}` < now) { const t = y * 12 + m - 1 + step; y = Math.floor(t / 12); m = (t % 12) + 1; }
+        u.date = `${y}-${String(m).padStart(2, '0')}`; u.real = false;
+      }
+      for (const p of Object.values(g.pol)) p.upcoming.sort((a, b) => a.date.localeCompare(b.date));
+    }
     return g.version === 5 && g.pol ? g : null;
   } catch { return null; }
 }
