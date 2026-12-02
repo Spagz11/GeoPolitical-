@@ -61,6 +61,7 @@ export class Globe {
   private regionPalette: THREE.DataTexture;
   private regionData: Uint8Array;
   private regionLines: THREE.LineSegments | null = null;
+  private regionMat!: THREE.ShaderMaterial;
   private regionRings: number[][] = [];
   // Territory that changed hands in peace settlements: annexed region → new owner. Countries that
   // gained or lost land get their borders drawn from province outlines instead of Natural Earth admin-0.
@@ -183,7 +184,10 @@ export class Globe {
     this.regionPalette = new THREE.DataTexture(this.regionData, RPW, RPH, THREE.RGBAFormat);
     this.regionPalette.magFilter = this.regionPalette.minFilter = THREE.NearestFilter;
     const rmat = this.landMat.clone();
-    rmat.uniforms = { ...this.landMat.uniforms, uPalette: { value: this.regionPalette }, uPW: { value: RPW }, uPH: { value: RPH }, uStripe: this.landMat.uniforms.uStripe };
+    rmat.uniforms = { ...this.landMat.uniforms, uPalette: { value: this.regionPalette }, uPW: { value: RPW }, uPH: { value: RPH }, uStripe: this.landMat.uniforms.uStripe, uSolid: { value: 0 } };
+    // Province map modes fill regions solid instead of hatched.
+    rmat.fragmentShader = rmat.fragmentShader.replace('uniform float uStripe;', 'uniform float uStripe; uniform float uSolid;').replace('if (vHatch > 0.5)', 'if (vHatch > 0.5 && uSolid < 0.5)');
+    this.regionMat = rmat;
     const rmesh = new THREE.Mesh(rgeo, rmat);
     rmesh.renderOrder = 2;
     rmesh.frustumCulled = false;
@@ -287,6 +291,9 @@ export class Globe {
     this.regionPalette.needsUpdate = true;
     this.dirty = true;
   }
+
+  /** Fill provinces solid (province map modes) or hatched (occupation, claims). */
+  setRegionSolid(solid: boolean) { this.regionMat.uniforms.uSolid.value = solid ? 1 : 0; this.dirty = true; }
 
   /** Draw province borders for these countries (those at war). */
   showRegionBorders(codes: string[]) {

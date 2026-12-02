@@ -11,14 +11,16 @@
     "data:stats": "node scripts/fetch-stats.mjs",
     "data:leaders": "node scripts/fetch-leaders.mjs",
     "data:merge": "node scripts/merge-countries.mjs",
-    "data": "npm run data:control && npm run data:geo && npm run data:stats && npm run data:leaders && npm run data:merge && npm run data:conflicts && npm run data:economy && npm run data:trade && npm run data:diplomacy && npm run data:military && npm run data:regions && npm run data:politics",
+    "data": "npm run data:control && npm run data:geo && npm run data:stats && npm run data:leaders && npm run data:merge && npm run data:conflicts && npm run data:economy && npm run data:trade && npm run data:diplomacy && npm run data:military && npm run data:region-stats && npm run data:regions && npm run data:politics && npm run data:agreements",
     "data:control": "node scripts/fetch-control.mjs",
     "data:conflicts": "node scripts/fetch-conflicts.mjs",
     "data:economy": "node scripts/fetch-economy.mjs",
     "data:trade": "node scripts/fetch-trade.mjs",
     "data:diplomacy": "node scripts/fetch-diplomacy.mjs",
     "data:military": "node scripts/fetch-military.mjs",
-    "data:regions": "node scripts/build-regions.mjs",
+    "data:regions": "node scripts/build-regions.mjs && node scripts/build-region-stats.mjs",
+    "data:region-stats": "node scripts/fetch-region-stats.mjs && node scripts/fetch-region-gdp.mjs && node scripts/build-region-stats.mjs",
+    "data:agreements": "node scripts/build-agreements.mjs",
     "data:politics": "node scripts/fetch-politics.mjs"
   },
   "dependencies": {

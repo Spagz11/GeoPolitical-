@@ -26,6 +26,8 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 - AI governments pursue their own goals with each other: they arm up, mobilise, fix budgets, sign trade deals, sanction rivals, start wars against weaker hostile neighbours and sue for peace.
 - Politics tab: each country's parliament (seats by party as a half-circle chart), government and opposition, leaders now, regime type and the next scheduled elections. Elections follow approval; governments can lose, coalitions form, leaders face challenges, protests grow and coups can happen. Call a snap election in your own country.
 - Territorial claims: tap **Claim territory** (Military tab or a country card), turn the globe to a country and tap the states or provinces you want, then stake the claim. It damages relations while it stands; in a war your forces push for the claimed provinces, and at peace you keep claimed provinces you hold at least a quarter of.
+- Regions: every state or province has a card with its population, output and unrest; map modes show wealth and unrest by region. 24 real self-determination movements (Scotland, Catalonia, Quebec, Kurdistan Region, Bougainville and others) can push for independence referendums or break away; you can invest, grant autonomy or crack down. Land taken in war carries its people and output with it, and annexed regions resist.
+- No dice for diplomatic decisions: before you apply to an organisation or propose a trade deal, the game shows whether it would succeed and why (eligibility, democracy, each member's veto, ratification time; trade agreements already in force; customs unions such as the EU negotiating as one).
 - UN Security Council tab: the real council for 2026–27 with Greece presiding in October 2026, drafts on wars, ceasefires and humanitarian aid, votes and vetoes; you can table drafts or ask an ally to.
 - World rankings and a news feed. Games save automatically in the browser.
 
@@ -61,11 +63,15 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 | Party colours, alignment and leaders | Wikidata (P465, P1387, P488) | Leaders who have died are excluded; Lega corrected by hand. |
 | Scheduled national elections | Wikipedia "2026 / 2027 national electoral calendar", revisions as of 1 Oct 2026 | 2028 US and Philippine elections from statutory dates; later elections follow term lengths (game). |
 | Regime type | EIU Democracy Index 2025, as tabulated on Wikipedia (revision as of 1 Oct 2026) | |
+| Region population | Wikidata "population" (P1082), most recent value per region, via Natural Earth's Wikidata IDs | Scaled to the IMF national total; regions without a value share the rest by area (estimate). |
+| Region output | Wikipedia "list of … by GDP" pages (as of 1 Oct 2026) for the US, India, Germany, Japan, China, Turkey, Indonesia, Italy, Canada, Australia, Poland, Thailand, Nigeria, Pakistan, Malaysia; Wikidata regional GDP for others | Elsewhere output is assumed proportional to population (marked as an estimate). |
+| Self-determination movements | Checked by hand with sources (`data-overrides/movements-2026-10.json`) | Status on 1 Oct 2026 and past referendums. |
+| Trade agreements in force | Checked by hand with a source per agreement (`data-overrides/trade-agreements-2026-10.json`) | 79 agreements; not exhaustive. |
 | Leaders, government type, capital, currency, flag | Wikidata, filtered to office holders on 1 Oct 2026 | Changes in 2025–26 checked by hand against news reports: `data-overrides/leaders-2026-10.json`. |
 | Area, life expectancy, urbanisation, internet use, trade | World Bank World Development Indicators | Most recent year available. |
 
 Values the game invents (approval, stability, readiness, equipment value, military power, borrowing
-costs, rating changes, how the economy responds to policy, front movement, casualties, war-weariness, AI decisions, Security Council votes, election results, coalitions, protests and coups) are labelled **game model** in the
+costs, rating changes, how the economy responds to policy, front movement, casualties, war-weariness, AI decisions, Security Council votes, election results, coalitions, protests and coups, regional unrest, referendum results and secession) are labelled **game model** in the
 interface; budget categories and tax rates without data are tagged **estimate**.
 
 ## Develop
@@ -124,6 +130,14 @@ NODE_USE_ENV_PROXY=1 npm run data:regions
 
 ```bash
 NODE_USE_ENV_PROXY=1 npm run data:politics
+```
+
+```bash
+NODE_USE_ENV_PROXY=1 npm run data:region-stats
+```
+
+```bash
+npm run data:agreements
 ```
 
 Run `NODE_USE_ENV_PROXY=1 npm run data:control` before `data:geo`: the control areas are built into the globe geometry. `data:trade` makes a few hundred requests to UN Comtrade and takes about 15 minutes the first time (results are cached in `.cache/comtrade/`).

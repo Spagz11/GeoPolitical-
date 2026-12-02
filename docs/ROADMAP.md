@@ -39,8 +39,14 @@ seeded from real, sourced data, with modelled values labelled as such.
 - Territorial claims: stake public claims on other countries' provinces from the globe; claims hurt relations, steer war goals and decide what a peace settlement keeps. AI countries claim land before attacking.
 - Still to add: upper houses and indirect presidential elections, named candidates, policy platforms that change what a new government does, referendums, real opinion polls as the starting approval.
 
-## 0.7 — Regions
-- First-level regions (states, provinces) from Natural Earth admin-1, with population and output, so wars, unrest and secession happen region by region.
+## 0.7 — Regions (done)
+- Population of 4,580 first-level regions (Wikidata, 3,851 with a value) and their share of national output (Wikipedia regional GDP tables for 15 large economies, Wikidata for China, Canada and others; population share elsewhere, marked as an estimate).
+- Annexation and secession carry a region's people and output with it; occupied and annexed regions resist.
+- 24 real self-determination movements (Scotland, Catalonia, Quebec, Kurdistan Region, Bougainville, Balochistan, Tigray…) with their status and past referendums.
+- Regional unrest, investment, autonomy and crackdowns; independence referendums in democracies, declarations of independence where the state is weak; uprisings in annexed land.
+- Map modes for wealth and unrest by region; a card for every region.
+- Decisions are explained, not rolled: joining organisations follows their accession rules (eligibility, democracy, members' vetoes, ratification time), trade deals follow willingness and real trade agreements in force (customs unions negotiate as one), peace follows war-weariness.
+- Still to add: new states as full countries, regional elections, regional GDP for more countries (OECD, Eurostat), refugees and migration between regions.
 
 ## Later — Eras
 - Additional start dates (for example 1914, 1939, 1962, 1991, 2001), each with period borders, leaders and economies from historical datasets (CShapes 2.0, Maddison Project, Correlates of War).

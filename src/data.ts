@@ -122,6 +122,10 @@ export interface Region {
   bbox: [number, number, number, number]; label: [number, number];
   occupied: { by: string; share: number } | null;
   neighbors: number[];
+  /** Population from Wikidata (value and year), null where unknown. */
+  pop: { v: number; y: number | null; src: string } | null;
+  /** Share of the country's population and output (0–1); outEst = output share estimated from population. */
+  popShare: number; outShare: number; outEst: boolean;
 }
 
 export interface Briefing { title: string; text: string; sources: string[] }
@@ -153,6 +157,15 @@ export interface Politics {
   regime: Record<string, { type: 'full democracy' | 'flawed democracy' | 'hybrid regime' | 'authoritarian'; score: number | null }>;
 }
 
+export interface Agreements { asOf: string; note: string; agreements: { name: string; inForce: string; source: string }[]; pairs: Record<string, number[]> }
+export interface RegionSources { population: string; output: Record<string, { kind: string; text: string; url?: string }>; outputDefault: string }
+
+export interface Movement {
+  id: string; name: string; country: string; status: string; autonomy: boolean; note: string; source: string;
+  referendums: { year: number; yes: number; note?: string; source: string }[];
+  regions: string[]; // region ids (adm1 codes)
+}
+
 export interface Scenario {
   start: string;
   name: string;
@@ -169,14 +182,17 @@ export interface Scenario {
   regions: Region[];
   regionGeo: GlobeGeometry;
   politics: Politics;
+  agreements: Agreements;
+  regionSources: RegionSources;
+  movements: Movement[];
 }
 
 const base = import.meta.env.BASE_URL;
 
 export async function loadScenario(onProgress?: (p: number) => void): Promise<Scenario> {
   let done = 0;
-  const tick = () => onProgress?.(++done / 12);
-  const [countriesJson, units, bin, conflicts, situation, economy, trade, diplomacy, military, regions, regionBin, politics] = await Promise.all([
+  const tick = () => onProgress?.(++done / 15);
+  const [countriesJson, units, bin, conflicts, situation, economy, trade, diplomacy, military, regions, regionBin, politics, agreements, regionSources, movements] = await Promise.all([
     fetch(base + 'data/countries.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/units.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/globe.bin').then((r) => r.arrayBuffer()).finally(tick),
@@ -189,6 +205,9 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     fetch(base + 'data/regions.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/regions.bin').then((r) => r.arrayBuffer()).finally(tick),
     fetch(base + 'data/politics.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/agreements.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/region-sources.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/movements.json').then((r) => r.json()).finally(tick),
   ]);
   return {
     start: countriesJson.scenario.start,
@@ -206,6 +225,9 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     regions,
     regionGeo: parseGlobe(regionBin),
     politics,
+    agreements,
+    regionSources,
+    movements: movements.movements,
   };
 }
 

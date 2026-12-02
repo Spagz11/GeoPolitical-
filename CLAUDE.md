@@ -20,24 +20,28 @@ The owner is building this to become a detailed, in-depth game; early playtests 
   - `src/sim/war.ts` — wars by province (`st.war.ctl` = region index → holder and share), casualties, exhaustion, peace and truces. At peace, provinces held ≥50% pass to the holder (`st.war.owner`, region index → owner) and the border moves; the globe redraws affected countries' borders from province outlines (`setTerritory`).
   - `src/sim/ai.ts` — AI governments' own goals each month (defence, budgets, trade deals, sanctions, wars, peace, BRICS, scheduled events).
   - `src/sim/politics.ts` — parliaments, governments, elections, coalitions, leadership challenges, protests, coups (`st.pol`). Territorial claims live in `st.war.claims` (war.ts) and in relations (diplomacy.ts).
+  - `src/sim/regions.ts` — regional unrest, movements, autonomy, referendums, secession (owner code `@<movement id>`), uprisings (`st.reg`). Region output/population move with `transferRegion` (war.ts).
   - `src/sim/unsc.ts` — UN Security Council: members (real to 2028, then game elections), presidency, drafts, votes, vetoes.
-  - `src/main.ts` — UI, game loop, saving (localStorage key `geopolitical.save.v5`; v4 saves are migrated).
+  - `src/main.ts` — UI, game loop, saving (localStorage key `geopolitical.save.v6`; v4 and v5 saves are migrated).
   - `src/data.ts` — scenario types and loader.
 - `scripts/` — data pipeline (see README). Outputs are committed in `public/data/` and `public/flags/`.
 - `data-overrides/leaders-2026-10.json` — leaders checked by hand against news reports (with source links). Wikidata is the fallback.
 - `data-overrides/economy-2026-10.json` (tax corrections, euro-area members) and `data-overrides/trade-2026-10.json` (Brent price, US tariff level, sanctions in force), all with sources.
 - `public/data/economy.json` (tax rates, ratings, central bank rates, energy, policy facts) and `public/data/trade.json` (bilateral goods trade, $bn) come from `fetch-economy.mjs` and `fetch-trade.mjs`.
-- Saves are versioned (`GameState.version` 5, localStorage key `geopolitical.save.v5`; `loadSave` migrates v4); bump both when the state shape changes.
+- Saves are versioned (`GameState.version` 6, localStorage key `geopolitical.save.v6`; `loadSave` migrates v4 and v5); bump both when the state shape changes.
 - `data-overrides/diplomacy-2026-10.json` — organisations tracked, membership corrections and suspensions, treaties, hostilities, pairs without relations, Russia's unfriendly-countries list (all sourced). The UN voting CSV has Windows line endings.
 - `data-overrides/control-2026-10.json` — Sudan control by state, Natural Earth breakaway areas to use, the start-date briefing and areas described but not drawn, all with sources.
 - `data-overrides/military-2026-10.json` — equipment fixes, nuclear warheads (SIPRI 2026), UNSC members and presidency, with sources. `public/data/regions.*` (Natural Earth admin-1, from build-regions.mjs, needs `.cache/control.geojson`).
 - `data-overrides/politics-2026-10.json` — chamber choices, name aliases, party-leader fixes, extra legislatures and elections, with sources. `public/data/politics.json` comes from `fetch-politics.mjs`.
+- `data-overrides/trade-agreements-2026-10.json` → `public/data/agreements.json` (build-agreements.mjs); `data-overrides/movements-2026-10.json` → `public/data/movements.json`; region population/output shares are added to `regions.json` by build-region-stats.mjs (run it after build-regions.mjs, which rewrites regions.json).
+- Diplomatic decisions (joining, trade deals, peace, allies joining wars) are deterministic with reasons (`assessJoin`, `assessDeal`, `peaceThreshold`); keep them that way, the owner asked for no dice.
 - Base map = internationally recognised borders (Crimea → Ukraine, Golan → Syria are moved in build-geometry.mjs); de facto control is the overlay layer.
 - `.github/workflows/deploy.yml` — GitHub Pages deploy on push to `main`.
 
 ## Gotchas
 - Node's built-in fetch ignores HTTPS_PROXY: run data scripts with `NODE_USE_ENV_PROXY=1`.
 - Wikipedia's api.php is heavily rate-limited here; fetch-politics.mjs reads old revisions through index.php (history page → `action=raw&oldid=`), which is not.
+- zenodo.org, OECD, Eurostat and the WTO are not reachable from this environment; Wikipedia, Wikidata, the World Bank and GitHub are.
 - Wikimedia thumbnails (thumb.wikimedia.org) may be blocked; flags are downloaded as SVG from upload.wikimedia.org and rendered to PNG with Playwright (`NODE_PATH=$(npm root -g)`).
 - three.js colour management is switched off on purpose so CSS colours appear unchanged on the globe.
 - Natural Earth abbreviates some names; `merge-countries.mjs` picks the shortest unabbreviated name.

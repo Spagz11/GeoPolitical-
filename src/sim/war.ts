@@ -34,6 +34,8 @@ export interface WarState {
   owner: Record<number, string>;
   /** Public territorial claims: a country staking claim to a province another country owns. */
   claims: Claim[];
+  /** Output ($bn) and population (millions) a region carried when it changed hands. */
+  val?: Record<number, { gdp: number; pop: number }>;
 }
 export interface Claim { by: string; region: number; since: string }
 type St = GameState & { diplo: DiploState; war: WarState };
@@ -132,7 +134,8 @@ export function declareWar(sc: Scenario, st: St, attacker: string, target: strin
   }
   for (const t of sc.diplomacy.treaties.filter((x) => x.weight >= 20)) {
     const ally = t.a === target ? t.b : t.b === target ? t.a : null;
-    if (ally && ally !== attacker && st.nations[ally] && !w.defenders.includes(ally) && Math.random() < 0.75) { w.defenders.push(ally); joined.push(ally); }
+    // A treaty ally comes in if it is on good terms with the target and not with the attacker (MODEL).
+    if (ally && ally !== attacker && st.nations[ally] && !w.defenders.includes(ally) && relation(sc, st, ally, target) >= 30 && relation(sc, st, ally, attacker) < 20) { w.defenders.push(ally); joined.push(ally); }
   }
   for (const c of w.defenders) w.exhaustion[c] ??= 0;
   w.name = warName(sc, w);
@@ -140,14 +143,20 @@ export function declareWar(sc: Scenario, st: St, attacker: string, target: strin
   return { war: w, joined };
 }
 
-/** MODEL: will `c` accept peace in war `w` now? */
-export function acceptsPeace(sc: Scenario, st: St, w: War, c: string) {
-  const mine = w.exhaustion[c] || 0;
+/**
+ * MODEL: the war-weariness at which `c` accepts peace on the current lines. A side accepts once it
+ * is clearly more worn out than its enemy (30 points above 60% of the enemy's weariness), or
+ * anyway once it passes 70% and is not far fresher than the enemy.
+ */
+export function peaceThreshold(w: War, c: string) {
   const side = w.attackers.includes(c) ? w.attackers : w.defenders;
   const other = side === w.attackers ? w.defenders : w.attackers;
-  const theirs = Math.max(...other.map((o) => w.exhaustion[o] || 0));
-  const p = Math.max(0.03, Math.min(0.95, (mine - theirs * 0.6) / 60 + (mine > 70 ? 0.3 : 0)));
-  return Math.random() < p;
+  const theirs = Math.max(0, ...other.map((o) => w.exhaustion[o] || 0));
+  return Math.min(30 + theirs * 0.6, Math.max(70, 12 + theirs * 0.6));
+}
+/** Will `c` accept peace in war `w` now? Decided by war-weariness, not chance. */
+export function acceptsPeace(_sc: Scenario, _st: St, w: War, c: string) {
+  return (w.exhaustion[c] || 0) >= peaceThreshold(w, c);
 }
 export function makePeace(sc: Scenario, st: St, w: War, outcome: string) {
   w.ended = st.date;
@@ -185,7 +194,7 @@ export function settle(sc: Scenario, st: St, w: War) {
     if (!so || !sb || so === sb) continue;
     const claimed = (st.war.claims || []).some((x) => x.by === c.by && x.region === i);
     if (c.share >= (claimed ? 0.25 : 0.5)) {
-      if (c.by === sc.regions[i].country) delete st.war.owner[i]; else st.war.owner[i] = c.by;
+      transferRegion(sc, st, i, c.by);
       w.ceded[i] = c.by;
     }
     delete st.war.ctl[i];
@@ -221,6 +230,38 @@ export function renounceClaims(sc: Scenario, st: St, by: string, owner: string) 
 export function pruneClaims(sc: Scenario, st: St) {
   st.war.claims = (st.war.claims || []).filter((c) => ownerOf(sc, st, c.region) !== c.by && st.nations[c.by]);
 }
+// ---- Moving regions between countries -------------------------------------------------------------
+/** Share of its recognised regions' output and population a country still holds. */
+function heldShares(sc: Scenario, st: St, c: string) {
+  let out = 0, pop = 0;
+  for (const i of recognisedRegions(sc, c)) if (ownerOf(sc, st, i) === c) { out += sc.regions[i].outShare || 0; pop += sc.regions[i].popShare || 0; }
+  return { out: Math.max(0.01, out), pop: Math.max(0.01, pop) };
+}
+/**
+ * A region's output ($bn) and population (millions): its share of its country's (Wikipedia/Wikidata
+ * regional data, else population), applied to the country's current IMF-based totals.
+ */
+export function regionValue(sc: Scenario, st: St, i: number) {
+  const v = st.war.val?.[i];
+  if (v) return v;
+  const c = sc.regions[i].country, n = st.nations[c];
+  if (!n) return { gdp: 0, pop: 0 };
+  const h = heldShares(sc, st, c);
+  return { gdp: (n.gdp * (sc.regions[i].outShare || 0)) / h.out, pop: (n.population * (sc.regions[i].popShare || 0)) / h.pop };
+}
+/** Move a region to a new owner, carrying its output and population with it. */
+export function transferRegion(sc: Scenario, st: St, i: number, to: string) {
+  const from = ownerOf(sc, st, i);
+  if (from === to) return;
+  const v = regionValue(sc, st, i);
+  const nf = st.nations[from], nt = st.nations[to];
+  if (nf) { nf.gdp = Math.max(nf.gdp * 0.05, nf.gdp - v.gdp); nf.population = Math.max(nf.population * 0.05, nf.population - v.pop); }
+  if (nt) { nt.gdp += v.gdp; nt.population += v.pop; }
+  st.war.owner ||= {};
+  if (to === sc.regions[i].country) { delete st.war.owner[i]; if (st.war.val) delete st.war.val[i]; }
+  else { st.war.owner[i] = to; (st.war.val ||= {})[i] = v; }
+}
+
 /** Names of the provinces a settlement gave to `to`, largest first. */
 export function cededNames(sc: Scenario, w: War, to?: string) {
   return Object.entries(w.ceded || {}).filter(([, v]) => !to || v === to).map(([k]) => sc.regions[+k]).sort((a, b) => b.areaKm2 - a.areaKm2).map((r) => r.name);

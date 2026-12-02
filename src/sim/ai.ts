@@ -8,9 +8,9 @@
 // The goals come from each country's real situation (hostilities, alliances, trade); the decisions
 // and their probabilities are the game's model (MODEL).
 import type { Scenario } from '../data';
-import { relation, membersOf, type DiploState } from './diplomacy';
+import { relation, membersOf, agreementsBetween, tradeBloc, type DiploState } from './diplomacy';
 import { flowKey, sanctioned, deficitPct, debtPct, type GameState } from './model';
-import { declareWar, warsOf, landPower, makePeace, acceptsPeace, ownerOf, stakeClaims, claimsBy, type WarState } from './war';
+import { declareWar, warsOf, landPower, makePeace, acceptsPeace, peaceThreshold, ownerOf, stakeClaims, claimsBy, type WarState } from './war';
 
 type St = GameState & { diplo: DiploState; war: WarState };
 export interface AiNews { text: string; tone?: 'good' | 'bad'; involves: string[]; major: boolean }
@@ -78,7 +78,9 @@ export function aiMonth(sc: Scenario, st: St): AiNews[] {
       // Members of the same trade bloc already trade freely.
       const sameBloc = (p: string) => ['EU', 'EAEU', 'Mercosur', 'GCC', 'ASEAN', 'ECOWAS'].some((o) => membersOf(st, o).includes(c) && membersOf(st, o).includes(p));
       if (fl) {
-        const top = Object.keys(fl).filter((p) => p !== me && st.nations[p] && !st.diplo.deals.includes(pair(c, p)) && !sameBloc(p)).sort((a, b) => fl[b][0] + fl[b][1] - fl[a][0] - fl[a][1]).slice(0, 6);
+        // Members of customs unions (EU, EAEU, Mercosur, GCC) cannot sign their own deals; pairs that
+        // already trade under a real agreement need none.
+        const top = (tradeBloc(st, c) ? [] : Object.keys(fl)).filter((p) => p !== me && st.nations[p] && !st.diplo.deals.includes(pair(c, p)) && !sameBloc(p) && !tradeBloc(st, p) && !agreementsBetween(sc, c, p).length).sort((a, b) => fl[b][0] + fl[b][1] - fl[a][0] - fl[a][1]).slice(0, 6);
         const p = top.find((x) => relation(sc, st, c, x) >= 40);
         if (p) {
           st.diplo.deals.push(pair(c, p));
@@ -121,7 +123,7 @@ export function aiMonth(sc: Scenario, st: St): AiNews[] {
     // 6. Seek peace when exhausted (wars between AI countries; wars with the player are offered to them).
     for (const w of myWars) {
       if ([...w.attackers, ...w.defenders].includes(me)) continue;
-      if ((w.exhaustion[c] || 0) > 70 && Math.random() < 0.05) {
+      if (acceptsPeace(sc, st, w, c)) {
         const other = w.attackers.includes(c) ? w.defenders : w.attackers;
         if (other.every((o) => acceptsPeace(sc, st, w, o))) {
           const moved = makePeace(sc, st, w, `${name(sc, c)} sued for peace; the front froze.`);
@@ -170,5 +172,7 @@ export function answerPeace(sc: Scenario, st: St, warId: number): { ok: boolean;
     const moved = makePeace(sc, st, w, 'Peace agreed on the current front lines.');
     return { ok: true, text: `Peace agreed in the ${w.name}.${moved ? ' ' + moved : ' No territory changes hands.'}` };
   }
-  return { ok: false, text: `${side.map((c) => name(sc, c)).join(', ')} rejected your peace offer.` };
+  const why = side.filter((c) => c !== st.player && st.nations[c] && !acceptsPeace(sc, st, w, c))
+    .map((c) => `${name(sc, c)} is at ${Math.round(w.exhaustion[c] || 0)}% war-weariness and would accept at about ${Math.round(peaceThreshold(w, c))}%`);
+  return { ok: false, text: `Peace offer rejected: ${why.join('; ')} (game model).` };
 }
