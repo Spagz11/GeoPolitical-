@@ -325,7 +325,7 @@ export function politicsMonth(sc: Scenario, st: St): PolNews[] {
   return news;
 }
 
-function coup(sc: Scenario, st: St, code: string): PolNews {
+export function coup(sc: Scenario, st: St, code: string): PolNews {
   const p = st.pol[code], n = st.nations[code], cn = sc.countries[code].name;
   const old = p.head.name;
   const junta: Leader = { name: 'Military council', party: null, since: st.date, game: true };

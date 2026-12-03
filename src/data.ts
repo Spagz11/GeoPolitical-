@@ -166,6 +166,8 @@ export interface Movement {
   regions: string[]; // region ids (adm1 codes)
 }
 
+export interface Dispute { by: string; holder: string; regions: string[]; note: string; source: string }
+
 export interface Scenario {
   start: string;
   name: string;
@@ -185,17 +187,29 @@ export interface Scenario {
   agreements: Agreements;
   regionSources: RegionSources;
   movements: Movement[];
+  disputes: Dispute[];
 }
 
 const base = import.meta.env.BASE_URL;
 
+/** A binary data file; the claude.ai artifact build ships it as base64 text instead (.b64.txt). */
+async function loadBin(name: string): Promise<ArrayBuffer> {
+  // Inside a claude.ai artifact (window.claude exists) only the text copy is published.
+  if (!('claude' in window)) try { const r = await fetch(base + name); if (r.ok && !(r.headers.get('content-type') || '').includes('text/html')) return await r.arrayBuffer(); } catch { /* fall through */ }
+  const t = (await (await fetch(base + name + '.b64.txt')).text()).trim();
+  const raw = atob(t);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out.buffer;
+}
+
 export async function loadScenario(onProgress?: (p: number) => void): Promise<Scenario> {
   let done = 0;
-  const tick = () => onProgress?.(++done / 15);
-  const [countriesJson, units, bin, conflicts, situation, economy, trade, diplomacy, military, regions, regionBin, politics, agreements, regionSources, movements] = await Promise.all([
+  const tick = () => onProgress?.(++done / 16);
+  const [countriesJson, units, bin, conflicts, situation, economy, trade, diplomacy, military, regions, regionBin, politics, agreements, regionSources, movements, disputes] = await Promise.all([
     fetch(base + 'data/countries.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/units.json').then((r) => r.json()).finally(tick),
-    fetch(base + 'data/globe.bin').then((r) => r.arrayBuffer()).finally(tick),
+    loadBin('data/globe.bin').finally(tick),
     fetch(base + 'data/conflicts.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/situation.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/economy.json').then((r) => r.json()).finally(tick),
@@ -203,11 +217,12 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     fetch(base + 'data/diplomacy.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/military.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/regions.json').then((r) => r.json()).finally(tick),
-    fetch(base + 'data/regions.bin').then((r) => r.arrayBuffer()).finally(tick),
+    loadBin('data/regions.bin').finally(tick),
     fetch(base + 'data/politics.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/agreements.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/region-sources.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/movements.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/disputes.json').then((r) => r.json()).finally(tick),
   ]);
   return {
     start: countriesJson.scenario.start,
@@ -228,6 +243,7 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     agreements,
     regionSources,
     movements: movements.movements,
+    disputes: disputes.disputes,
   };
 }
 

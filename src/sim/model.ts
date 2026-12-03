@@ -117,6 +117,8 @@ export interface GameState {
   unsc: UnscState;
   pol: PolMap;
   reg: RegState;
+  /** Scenario events the player made happen with the Events tab. */
+  directorLog?: { date: string; text: string }[];
 }
 
 const num = (c: Country, k: keyof Country['stats']) => c.stats[k]?.v;

@@ -11,9 +11,10 @@ import {
   initDiplomacy, diplomacyMonth, relationParts, relation, relationLabel, doAction, cooldownLeft, aidAmount, assessDeal, assessJoin, orgThe, type Assessment,
   answerOffer, tariffReaction, membersOf, orgsOf, JOINABLE, shiftRelation, allyCountries, type DiploAction,
 } from './sim/diplomacy';
-import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, annexedArea, ownerOf, regionValue, settle, settlementText, peaceThreshold, stakeClaims, renounceClaims, claimsBy, claimsOn, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
-import { aiMonth, answerPeace } from './sim/ai';
+import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, annexedArea, ownerOf, regionValue, seedDisputes, settle, settlementText, peaceThreshold, stakeClaims, renounceClaims, claimsBy, claimsOn, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
+import { aiMonth, answerPeace, tensionKey, tensionDrivers } from './sim/ai';
 import { initRegions, regionsMonth, regionAction, movementOf, movementRegions, movementById, movementBase, yesShare, investCost, isBreakaway, breakawayId, registerStates, statesOf, toggleRecognition, type RegionAction } from './sim/regions';
+import { check, apply, parseLocal, buildPrompt, claudeTools, readReply, parsePasted, type Checked } from './sim/director';
 import { initPolitics, politicsMonth, callSnapElection, govSeats, competitive, type Party } from './sim/politics';
 import { initUnsc, unscMonth, bindUnsc, councilMembers, presidency, isPermanent, tableDraft, memberVote, type Vote, type DraftKind } from './sim/unsc';
 import { FORCE_KEYS, type ForceKey } from './data';
@@ -26,7 +27,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 let sc: Scenario;
 let globe: Globe;
 let st: GameState | null = null;
-let tab: 'country' | 'economy' | 'trade' | 'diplomacy' | 'military' | 'politics' | 'un' | 'world' = 'country';
+let tab: 'country' | 'economy' | 'trade' | 'diplomacy' | 'military' | 'politics' | 'un' | 'world' | 'events' = 'country';
 let focus: string | null = null; // country shown in the Country tab
 let pickCode: string | null = null; // start-screen choice
 let mapMode: MapMode = 'political';
@@ -157,6 +158,11 @@ function unitStyle(i: number): [string, number] {
 function countryStyle(code: string): [string, number] {
   if (isRegionMode()) return code === globe.selected ? ['#ffffff', 0.12] : ['#000000', 0];
   if (mapMode === 'political') {
+    if (globe.imageryBlocked) {
+      // No satellite imagery: plain land colours instead.
+      if (st && code === st.player) return [css('--accent'), 0.75];
+      return [code === globe.selected ? css('--land-sel') : css('--land'), 0.95];
+    }
     if (st && code === st.player) return [css('--accent'), code === globe.selected ? 0.24 : 0.16];
     if (code === globe.selected) return ['#ffffff', 0.22];
     return ['#000000', 0];
@@ -297,14 +303,14 @@ function renderSheet() {
   const el = $('sheet');
   el.hidden = false;
   el.className = 'glass' + (sheetMin ? ' min' : '');
-  const tabs: [typeof tab, string][] = [['country', 'Country'], ['economy', 'Economy'], ['trade', 'Trade'], ['diplomacy', 'Diplomacy'], ['military', 'Military'], ['politics', 'Politics'], ['un', 'UN'], ['world', 'World']];
+  const tabs: [typeof tab, string][] = [['country', 'Country'], ['economy', 'Economy'], ['trade', 'Trade'], ['diplomacy', 'Diplomacy'], ['military', 'Military'], ['politics', 'Politics'], ['un', 'UN'], ['world', 'World'], ['events', 'Events']];
   const body = el.querySelector('.body');
   // Keep the scroll position when the same tab redraws; start at the top on a new tab.
   const scroll = body && el.dataset.tab === tab ? body.scrollTop : 0;
   el.dataset.tab = tab;
   el.innerHTML = `<button class="grab" data-act="sheet" aria-label="${sheetMin ? 'Expand panel' : 'Collapse panel'}"><i></i></button>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
-    <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'economy' ? economyView() : tab === 'trade' ? tradeView() : tab === 'diplomacy' ? diplomacyView() : tab === 'military' ? militaryView() : tab === 'politics' ? politicsView(focus || st.player) : tab === 'un' ? unView() : worldView()}</div>`;
+    <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'economy' ? economyView() : tab === 'trade' ? tradeView() : tab === 'diplomacy' ? diplomacyView() : tab === 'military' ? militaryView() : tab === 'politics' ? politicsView(focus || st.player) : tab === 'un' ? unView() : tab === 'events' ? eventsView() : worldView()}</div>`;
   const nb = el.querySelector('.body');
   if (nb) nb.scrollTop = scroll;
   bindSliders();
@@ -414,7 +420,7 @@ function countryView(code: string): string {
     ${kv('Area', c.areaKm2 ? Math.round(c.areaKm2).toLocaleString('en-US') + ' km²' : '—')}
   </div>`;
   h += econCard(code);
-  if (ns) h = `<p class="note"><b>Independent from ${esc(orgThe(sc, ns.parent))} since ${fmtDate(ns.since)}</b> (${ns.how === 'referendum' ? 'by referendum' : 'declared unilaterally'}). Recognised by ${ns.recognisedBy.length} of ${Object.keys(st!.nations).length - 1} countries${ns.recognisedBy.includes(ns.parent) ? `, including ${esc(orgThe(sc, ns.parent))}` : `; not by ${esc(orgThe(sc, ns.parent))}`}. Its people and output come from its regions' shares; its debt, taxes, budget and forces are inherited from ${esc(orgThe(sc, ns.parent))} in proportion (game model).</p>` + h;
+  if (ns) h = `<p class="note"><b>Independent from ${esc(orgThe(sc, ns.parent))} since ${fmtDate(ns.since)}</b> (${ns.how === 'referendum' ? 'by referendum' : ns.how === 'agreed' ? 'by agreement' : 'declared unilaterally'}). Recognised by ${ns.recognisedBy.length} of ${Object.keys(st!.nations).length - 1} countries${ns.recognisedBy.includes(ns.parent) ? `, including ${esc(orgThe(sc, ns.parent))}` : `; not by ${esc(orgThe(sc, ns.parent))}`}. Its people and output come from its regions' shares; its debt, taxes, budget and forces are inherited from ${esc(orgThe(sc, ns.parent))} in proportion (game model).</p>` + h;
   if (st && code !== st.player) h += forcesTable(code);
   const more: string[] = [];
   if (c.stats.lifeExpectancy) more.push(kv('Life expectancy', c.stats.lifeExpectancy.v.toFixed(1) + ' yrs', srcNote(c, 'lifeExpectancy')));
@@ -728,11 +734,20 @@ function rankRow(i: number, code: string, v: string) {
   const c = sc.countries[code];
   return `<button data-focus="${code}" class="${st && code === st.player ? 'me-row' : ''}"><span class="n">${i}</span>${flagImg(c, '')}<span>${esc(c.name)}</span><span class="v">${v}</span></button>`;
 }
+/** Highest tensions between countries (game model), with the war threshold at 100. */
+function flashpoints(): string {
+  const T = st!.war.tension || {};
+  const top = Object.entries(T).filter(([, v]) => v >= 10).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  if (!top.length) return '';
+  return `<div><h3>Flashpoints</h3><div class="regs">${top.map(([k, v]) => { const [a, b] = k.split('>');
+    return `<button class="regrow" data-focus="${a}"><span>${esc(sc.countries[a]?.name || a)} → ${esc(sc.countries[b]?.name || b)}</span><span class="num">${Math.round(v)}</span><span></span><span class="dot ${v >= 75 ? 'bad' : v >= 50 ? 'warn' : ''}"></span></button>`; }).join('')}</div>
+    <p class="note">Tension builds from hostile relations, territorial claims and open hostility, faster with a military edge or an autocratic government, slower against nuclear powers and alliances. At 75 there are border clashes; at 100 the stronger side attacks (game model, no dice).</p></div>`;
+}
 function worldView(): string {
   const r = RANKS[rankMetric];
   const list = Object.values(st!.nations).map((n) => ({ code: n.code, v: r.get(n) })).sort((a, b) => b.v - a.v);
   const mine = list.findIndex((x) => x.code === st!.player);
-  let h = `<div class="row"><select id="rankby" aria-label="Rank countries by">${Object.entries(RANKS).map(([k, x]) => `<option value="${k}" ${k === rankMetric ? 'selected' : ''}>${x.label}</option>`).join('')}</select>
+  let h = flashpoints() + `<div class="row"><select id="rankby" aria-label="Rank countries by">${Object.entries(RANKS).map(([k, x]) => `<option value="${k}" ${k === rankMetric ? 'selected' : ''}>${x.label}</option>`).join('')}</select>
     <span class="note">World growth ${pct(worldGrowth(st!.nations))}</span></div>
     <div class="rank">${list.slice(0, 25).map((x, i) => rankRow(i + 1, x.code, r.fmt(x.v))).join('')}${mine >= 25 ? rankRow(mine + 1, st!.player, r.fmt(list[mine].v)) : ''}</div>
     ${situationView()}
@@ -762,6 +777,90 @@ function toast(text: string) {
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { el.hidden = true; }, 4200);
+}
+
+// ---- Events (Director): typed commands that steer the world -------------------------------------
+type SampleFn = ((input: string, o?: object) => Promise<{ text: string }>) & { json: (input: string, o?: object) => Promise<unknown> };
+let sampleFn: SampleFn | null = null;
+let sampleChecked = false;
+// Inside a claude.ai artifact the page can ask Claude; elsewhere `window.claude` is absent.
+(async () => {
+  const c = (window as unknown as { claude?: { use?: (n: string) => Promise<unknown> } }).claude;
+  try { if (c?.use) sampleFn = (await c.use('sample')) as SampleFn | null; } catch { sampleFn = null; }
+  sampleChecked = true;
+  if ((tab as string) === 'events' && st) renderSheet();
+})();
+let evText = '';
+let evStatus = '';
+let evPreview: { summary: string; checked: Checked[] } | null = null;
+let evPrompt = '';
+let evBusy: AbortController | null = null;
+function eventsView(): string {
+  const log = st!.directorLog || [];
+  return `<div><h3>Steer the world</h3>
+    <p class="note">Type what should happen, e.g. "California secedes from the United States", "Germany demands Pomerania and Silesia from Poland", "coup in Venezuela", "Japan joins NATO". You see the changes before they apply. These are your scenario events, not real data.</p>
+    <textarea id="evtext" rows="3" placeholder="What happens next?">${esc(evText)}</textarea>
+    <div class="row">
+      <button class="btn small primary" data-ev="go" ${evBusy ? 'disabled' : ''}>${sampleFn ? 'Ask Claude' : 'Apply'}</button>
+      ${evBusy ? '<button class="btn small" data-ev="stop">Stop</button>' : ''}
+      ${!sampleFn ? '<button class="btn small" data-ev="prompt">Copy prompt for Claude</button>' : ''}
+    </div>
+    ${evStatus ? `<p class="note">${esc(evStatus)}</p>` : ''}
+    ${evPrompt ? `<div><p class="note"><b>Prompt copied.</b> Paste it into a chat in the Claude app, then paste Claude's reply below.</p>
+      <textarea id="evpaste" rows="4" placeholder="Paste Claude's reply here"></textarea>
+      <div class="row"><button class="btn small primary" data-ev="paste">Read reply</button><button class="btn small" data-ev="showprompt">Show prompt</button></div></div>` : ''}
+    ${evPreview ? `<div class="evprev"><h3>This will happen</h3>${evPreview.summary ? `<p class="note">${esc(evPreview.summary)}</p>` : ''}
+      <ul>${evPreview.checked.map((c) => `<li class="${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'} ${esc(c.text)}</li>`).join('')}</ul>
+      <div class="row"><button class="btn small primary" data-ev="apply" ${evPreview.checked.some((c) => c.ok) ? '' : 'disabled'}>Make it happen</button><button class="btn small" data-ev="cancel">Cancel</button></div></div>` : ''}
+    <p class="src">${sampleFn ? 'Claude reads your command on your own Claude account (it asks your permission the first time).' : sampleChecked ? 'Simple commands are read by the game itself. For anything else, copy the prompt into the Claude app; or open the game as a Claude artifact, where Claude reads commands directly.' : ''}</p></div>
+    ${log.length ? `<div><h3>Your events</h3>${log.slice(0, 12).map((l) => `<p class="note"><b>${fmtDate(l.date)}</b> · ${esc(l.text)}</p>`).join('')}</div>` : ''}`;
+}
+async function eventsAction(a: string) {
+  if (!st) return;
+  const box = document.getElementById('evtext') as HTMLTextAreaElement | null;
+  if (box) evText = box.value;
+  if (a === 'cancel') { evPreview = null; evStatus = ''; renderSheet(); return; }
+  if (a === 'stop') { evBusy?.abort(); return; }
+  if (a === 'apply' && evPreview) {
+    const done = apply(sc, st, evPreview.checked);
+    for (const t of done) { st.news.unshift({ date: st.date, text: `Scenario event: ${t}.`, tone: undefined }); (st.directorLog ||= []).unshift({ date: st.date, text: t }); }
+    toast(`${done.length} change${done.length === 1 ? '' : 's'} made.`);
+    evPreview = null; evText = ''; evPrompt = ''; evStatus = '';
+    save(); recolor(); paintWar(); renderTop(); renderSheet();
+    return;
+  }
+  if (a === 'prompt') {
+    evPrompt = buildPrompt(sc, st, evText, true);
+    try { await navigator.clipboard.writeText(evPrompt); evStatus = ''; } catch { evStatus = 'Could not copy automatically: use "Show prompt" and copy it by hand.'; }
+    renderSheet(); return;
+  }
+  if (a === 'showprompt') { evStatus = evPrompt; renderSheet(); return; }
+  if (a === 'paste') {
+    const t = (document.getElementById('evpaste') as HTMLTextAreaElement | null)?.value || '';
+    try { const r = readReply(parsePasted(t)); evPreview = { summary: r.summary, checked: check(sc, st, r.ops) }; evStatus = r.ops.length ? '' : 'Claude returned no changes.'; }
+    catch { evStatus = 'Could not read that reply: paste Claude\'s whole answer, including the JSON.'; }
+    renderSheet(); return;
+  }
+  if (a === 'go') {
+    if (!evText.trim()) return;
+    const local = parseLocal(sc, st, evText);
+    if (local && !sampleFn) { evPreview = { summary: '', checked: check(sc, st, local) }; evStatus = ''; renderSheet(); return; }
+    if (!sampleFn) { evStatus = 'The game cannot read that by itself. Use "Copy prompt for Claude".'; renderSheet(); return; }
+    evBusy = new AbortController(); evStatus = 'Thinking…'; evPreview = null; renderSheet();
+    try {
+      const v = await sampleFn.json(buildPrompt(sc, st, evText, true), { tools: claudeTools(sc, st), signal: evBusy.signal });
+      const r = readReply(v);
+      evPreview = { summary: r.summary, checked: check(sc, st, r.ops) };
+      evStatus = r.ops.length ? '' : (r.summary || 'Claude found nothing to change.');
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === 'not_granted' || code === 'sampling_disabled' || code === 'capability_disabled') { sampleFn = null; evStatus = 'Claude is not available here. Use "Copy prompt for Claude".'; }
+      else if (code === 'rate_limited') evStatus = 'Claude is busy or your usage limit is reached: try again later.';
+      else if (code === 'cancelled') evStatus = '';
+      else if (local) { evPreview = { summary: '', checked: check(sc, st, local) }; evStatus = ''; }
+      else evStatus = 'Claude could not turn that into changes. Try saying it more simply.';
+    } finally { evBusy = null; renderSheet(); }
+  }
 }
 
 // ---- Regions -------------------------------------------------------------------------------------
@@ -975,7 +1074,8 @@ function relationsBlock(code: string): string {
       <button class="btn small danger" data-claim="start:${code}">Claim provinces</button>
       ${atWar(st, st.player, code) ? '<span class="tag war">At war</span>' : `<button class="btn small danger" data-war="declare:${code}">Declare war</button>`}
     </div>
-    ${deal ? '' : assessmentBlock('Trade deal', dealA)}</div>`;
+    ${deal ? '' : assessmentBlock('Trade deal', dealA)}
+    ${(() => { const t = st!.war.tension?.[tensionKey(code, st!.player)] || 0; const d = tensionDrivers(sc, st!, code, st!.player); return t >= 1 || d.delta > 0 ? assessmentBlock(`Tension towards you ${Math.round(t)}/100`, { ok: t < 50, summary: d.delta > 0 ? `Rising about ${d.delta.toFixed(1)} a month; war at 100 if ${sc.countries[code]?.name || code} is the stronger side.` : 'Easing.', reasons: d.parts.map((x) => ({ text: `${x.text}: ${x.v > 0 ? '+' : ''}${x.v.toFixed(2)}/month`, ok: x.v <= 0 })) }) : ''; })()}</div>`;
 }
 /** A decision's verdict and the reasons behind it (shown before the player acts). */
 function assessmentBlock(title: string, a: Assessment) {
@@ -1114,6 +1214,7 @@ function startGame(g: GameState) {
   st.war.truces ||= {};
   st.war.owner ||= {};
   st.war.claims ||= [];
+  seedDisputes(sc, st.war);
   // Saves from before borders moved: settle wars that already ended on their final lines.
   for (const w of st.war.wars) if (w.ended && !w.ceded) { settle(sc, st as Parameters<typeof settle>[1], w); const t = settlementText(sc, w); if (t) w.outcome = (w.outcome || '') + ' ' + t; }
   territoryKey = '';
@@ -1131,7 +1232,7 @@ function startGame(g: GameState) {
 // Events
 document.addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
-  const el = t.closest<HTMLElement>('[data-act],[data-tab],[data-mode],[data-speed],[data-focus],[data-pick],[data-diplo],[data-offer],[data-war],[data-unvote],[data-claim],[data-pol],[data-region],[data-ract]');
+  const el = t.closest<HTMLElement>('[data-act],[data-tab],[data-mode],[data-speed],[data-focus],[data-pick],[data-diplo],[data-offer],[data-war],[data-unvote],[data-claim],[data-pol],[data-region],[data-ract],[data-ev]');
   if (!el) return;
   if (el.dataset.pick) {
     pickCode = el.dataset.pick; globe.select(pickCode); globe.flyTo(pickCode); recolor(); renderStart(($('search') as HTMLInputElement).value);
@@ -1166,6 +1267,8 @@ document.addEventListener('click', (e) => {
     if (action === 'cut' && el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to confirm'; return; }
     if (action === 'leave' && el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to leave'; return; }
     runAction(action as DiploAction, target);
+  } else if (el.dataset.ev && st) {
+    void eventsAction(el.dataset.ev);
   } else if (el.dataset.region && st) {
     const i = Number(el.dataset.region), r = sc.regions[i];
     focusRegion = i; focus = ownerOf(sc, st, i); tab = 'country'; sheetMin = false;
@@ -1271,7 +1374,7 @@ async function boot() {
     const cur = worstTier.get(l);
     if (!cur || TIER_ORDER.indexOf(c.tier) < TIER_ORDER.indexOf(cur)) worstTier.set(l, c.tier);
   }
-  globe = new Globe($<HTMLCanvasElement>('globe'), $<HTMLCanvasElement>('labels'), sc, globeTheme(), { onPick, onRegionPick });
+  globe = new Globe($<HTMLCanvasElement>('globe'), $<HTMLCanvasElement>('labels'), sc, globeTheme(), { onPick, onRegionPick, onImageryBlocked: () => { $('attrib').textContent = 'Satellite imagery unavailable here: plain map'; recolor(); } });
   recolor();
   renderModes();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { globe.setTheme(globeTheme()); recolor(); renderModes(); });

@@ -23,7 +23,7 @@ export interface RegState {
   backlash: Record<number, number>;
   referendums: Referendum[];
   /** Movements whose regions broke away (game). */
-  independent: Record<string, { since: string; yes?: number; how: 'referendum' | 'declared' }>;
+  independent: Record<string, { since: string; yes?: number; how: 'referendum' | 'declared' | 'agreed' }>;
   /** Output lost to unrest, by country (fraction, applied as a level). */
   drag: Record<string, number>;
 }
@@ -253,11 +253,12 @@ export function regionAction(sc: Scenario, st: St, i: number, action: RegionActi
 // A region that breaks away becomes a country the game runs like any other. Its people and output
 // are its regions' (real regional shares of the parent's totals); everything else — debt, taxes,
 // budget, armed forces, government — is inherited from the parent in proportion (game model).
-export interface NewState { code: string; parent: string; movement: string; since: string; how: 'referendum' | 'declared'; country: Country; recognisedBy: string[] }
+export interface NewState { code: string; parent: string; movement: string; since: string; how: 'referendum' | 'declared' | 'agreed'; country: Country; recognisedBy: string[] }
 type StN = St & { reg: RegState & { states?: Record<string, NewState> } };
 
 /** Put the new states back into the scenario (after loading a save). */
 export function registerStates(sc: Scenario, st: GameState & { reg?: RegState }) {
+  for (const m of (st.reg as RegState & { custom?: Movement[] })?.custom || []) if (!sc.movements.some((x) => x.id === m.id)) sc.movements.push(m);
   for (const s of Object.values((st.reg as RegState & { states?: Record<string, NewState> })?.states || {})) sc.countries[s.code] = s.country;
 }
 export const statesOf = (st: GameState & { reg?: RegState }) => (st.reg as RegState & { states?: Record<string, NewState> })?.states || {};
@@ -268,7 +269,7 @@ function neighboursOf(sc: Scenario, st: St, code: string) {
   return [...out];
 }
 
-export function createState(sc: Scenario, st: StN, m: Movement, how: 'referendum' | 'declared') {
+export function createState(sc: Scenario, st: StN, m: Movement, how: 'referendum' | 'declared' | 'agreed') {
   const code = NEW_STATE + m.id;
   const parent = st.nations[m.country], pc = sc.countries[m.country];
   if (!parent || !pc || st.nations[code]) return null;
@@ -293,7 +294,7 @@ export function createState(sc: Scenario, st: StN, m: Movement, how: 'referendum
   stats.debt = stat((parent.debt / parent.gdp) * 100);
   stats.activeTroops = stat(Math.round(parent.active * pShare * 0.5));
   const country: Country = {
-    code, name: m.name, officialName: m.name, status: how === 'referendum' ? 'sovereign' : 'partially-recognised',
+    code, name: m.name, officialName: m.name, status: how !== 'declared' ? 'sovereign' : 'partially-recognised',
     units: [], neighbors: neighboursOf(sc, st, code), areaKm2: Math.round(area), continent: pc.continent, subregion: pc.subregion,
     capital: sc.regions[cap].name, capitalLonLat: sc.regions[cap].label, currency: null, currencyCode: null,
     government: pc.government, headOfStateOffice: 'Head of state', headOfGovernmentOffice: 'Head of government',
@@ -317,14 +318,14 @@ export function createState(sc: Scenario, st: StN, m: Movement, how: 'referendum
     // national support (MODEL), in a 100-seat constituent assembly; no leaders are named.
     parties: (pp?.parties || []).map((x) => ({ ...x, leader: null, gov: false, seats: Math.round((x.votes ?? x.seats / Math.max(1, pp!.seats)) * 100) })).filter((x) => x.seats >= 3),
     seats: 100, head: { name: 'Provisional government', party: null, since: st.date, game: true }, state: { name: 'Provisional government', party: null, since: st.date, game: true },
-    upcoming: [{ date: addMonths(st.date, 12), type: 'legislative', body: 'Constituent assembly', real: false }], history: [{ date: st.date, text: `Independence from ${pc.name} (${how === 'referendum' ? 'by referendum' : 'declared'}).` }],
+    upcoming: [{ date: addMonths(st.date, 12), type: 'legislative', body: 'Constituent assembly', real: false }], history: [{ date: st.date, text: `Independence from ${pc.name} (${how === 'referendum' ? 'by referendum' : how === 'agreed' ? 'by agreement' : 'declared'}).` }],
     protest: 0, lowMonths: 0, honeymoon: 12, junta: 0, lastLeg: null,
   };
   // Relations and recognition (MODEL): an agreed referendum leaves the parent on good terms and most
   // countries recognise the new state; a unilateral declaration makes the parent hostile and only
   // the parent's rivals recognise it.
   const recognisedBy: string[] = [];
-  if (how === 'referendum') {
+  if (how !== 'declared') {
     shiftRelation(st, m.country, code, 30);
     for (const c of Object.keys(st.nations)) if (c !== code && relation(sc, st, c, m.country) >= -20) recognisedBy.push(c);
   } else {

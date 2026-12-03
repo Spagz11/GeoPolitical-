@@ -49,6 +49,11 @@ seeded from real, sourced data, with modelled values labelled as such.
 - Breakaway states become full countries run by the game: their regions' people and output, a share of the parent's debt and forces, their own government and elections, and recognition by other countries (you can recognise them too).
 - Still to add: regional elections, regional GDP for more countries (OECD, Eurostat), refugees and migration between regions.
 
+## 0.8 — Tension, events and Claude (done)
+- Deterministic tension between countries from real grievances (claims, hostility, relations) with clashes and wars; flashpoints list.
+- Real territorial disputes of 1 Oct 2026 as standing claims; losers of wars keep claiming lost land.
+- Events tab: typed commands become checked operations (war, peace, secession, transfers, claims, coups, leaders, memberships, shocks); read by the game, by Claude in the artifact version, or by pasting a prompt into the Claude app.
+
 ## Later — Eras
 - Additional start dates (for example 1914, 1939, 1962, 1991, 2001), each with period borders, leaders and economies from historical datasets (CShapes 2.0, Maddison Project, Correlates of War).
 

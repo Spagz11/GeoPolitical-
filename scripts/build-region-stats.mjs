@@ -84,3 +84,15 @@ for (const m of mv.movements) {
 }
 fs.writeFileSync(path.join(ROOT, 'public', 'data', 'movements.json'), JSON.stringify({ note: mv._note, movements }));
 console.log(`${movements.length} movements: ${movements.map((m) => `${m.id} ${m.regions.length}`).join(', ')}`);
+
+// Territorial claims between states (data-overrides/disputes-2026-10.json) resolved to region ids.
+const dp = JSON.parse(fs.readFileSync(path.join(ROOT, 'data-overrides', 'disputes-2026-10.json'), 'utf8'));
+const disputes = dp.disputes.map((d) => {
+  const ids = regions.filter((r) => r.country === d.holder && (d.regions.includes('*') || d.regions.includes(r.name))).map((r) => r.id);
+  const missing = d.regions.filter((n) => n !== '*' && !regions.some((r) => r.country === d.holder && r.name === n));
+  if (missing.length) console.warn('dispute', d.by, d.holder, 'unknown regions', missing);
+  const { regions: _r, ...rest } = d;
+  return { ...rest, regions: ids };
+});
+fs.writeFileSync(path.join(ROOT, 'public', 'data', 'disputes.json'), JSON.stringify({ note: dp._note, disputes }));
+console.log(`${disputes.length} disputes: ${disputes.map((d) => `${d.by}>${d.holder} ${d.regions.length}`).join(', ')}`);

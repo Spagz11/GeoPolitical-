@@ -51,6 +51,10 @@ export class TileLayer {
   private group = new THREE.Group();
   private pool: THREE.Mesh[] = [];
   private loading = 0;
+  private loadedCount = 0;
+  private failedCount = 0;
+  /** Called once if imagery cannot be loaded at all (e.g. the host is blocked). */
+  onBlocked: () => void = () => {};
   private frameNo = 0;
   private loader = new THREE.TextureLoader();
   light = new THREE.Vector3(0, 0, 1);
@@ -80,8 +84,8 @@ export class TileLayer {
       tex.anisotropy = this.maxAnisotropy;
       tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
-      t.tex = tex; t.state = 'ready'; this.loading--; this.onLoad();
-    }, undefined, () => { t.state = 'failed'; this.loading--; });
+      t.tex = tex; t.state = 'ready'; this.loading--; this.loadedCount++; this.onLoad();
+    }, undefined, () => { t.state = 'failed'; this.loading--; if (++this.failedCount === 6 && !this.loadedCount) this.onBlocked(); });
   }
 
   private geometry(t: Tile): THREE.BufferGeometry {

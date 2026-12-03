@@ -19,6 +19,8 @@
   --select: #ffffff;
   --front: #ff4d42;
   --claim: #9b59d0;
+  --land: #c9c3b3;
+  --land-sel: #e6dfcc;
   --admin: #ff9f43;
   --label: #ffffff;
   --label-halo: rgba(6, 12, 18, 0.72);
@@ -35,7 +37,7 @@
     --bg: #0b1218; --ocean: #0a1b2b; --ocean-edge: #24435f; --atmosphere: #4f8fc4;
     --surface: rgba(16, 24, 31, 0.94); --surface-2: #19242e; --text: #e6edf3; --muted: #8d9cab; --line: #26343f;
     --accent: #4f8fff; --accent-ink: #06121f; --good: #3fbf86; --bad: #ef6a5e; --warn: #e0a84a;
-    --border: #f4f1e8; --select: #ffffff; --front: #ff5a4f; --claim: #b57be6; --admin: #ffa64d; --label: #ffffff; --label-halo: rgba(6, 12, 18, 0.75); --nodata: #2f3a44;
+    --border: #f4f1e8; --select: #ffffff; --front: #ff5a4f; --claim: #b57be6; --land: #3b4a3f; --land-sel: #52665a; --admin: #ffa64d; --label: #ffffff; --label-halo: rgba(6, 12, 18, 0.75); --nodata: #2f3a44;
     --shadow: 0 8px 30px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.4);
     --ramp-lo: #1c2a35; --ramp-hi: #7fb8ff;
     color-scheme: dark;
@@ -45,7 +47,7 @@
   --bg: #0b1218; --ocean: #0a1b2b; --ocean-edge: #24435f; --atmosphere: #4f8fc4;
   --surface: rgba(16, 24, 31, 0.94); --surface-2: #19242e; --text: #e6edf3; --muted: #8d9cab; --line: #26343f;
   --accent: #4f8fff; --accent-ink: #06121f; --good: #3fbf86; --bad: #ef6a5e; --warn: #e0a84a;
-  --border: #f4f1e8; --select: #ffffff; --front: #ff5a4f; --claim: #b57be6; --admin: #ffa64d; --label: #ffffff; --label-halo: rgba(6, 12, 18, 0.75); --nodata: #2f3a44;
+  --border: #f4f1e8; --select: #ffffff; --front: #ff5a4f; --claim: #b57be6; --land: #3b4a3f; --land-sel: #52665a; --admin: #ffa64d; --label: #ffffff; --label-halo: rgba(6, 12, 18, 0.75); --nodata: #2f3a44;
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.4);
   --ramp-lo: #1c2a35; --ramp-hi: #7fb8ff;
   color-scheme: dark;
@@ -307,3 +309,9 @@ select { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px soli
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .dot.warn { background: var(--warn); }
 .dot.bad { background: var(--bad); }
+
+/* ---------- Events (Director) ---------- */
+#sheet textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 15px; padding: 10px; resize: vertical; margin: 6px 0; }
+.evprev { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.evprev ul { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; font-size: 13px; }
+.evprev li.no { color: var(--bad); }

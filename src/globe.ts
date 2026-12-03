@@ -33,6 +33,8 @@ export interface GlobeEvents {
   onPick(countryCode: string | null, unitIndex: number | null): void;
   /** In province-picking mode (territorial claims): the province tapped. */
   onRegionPick?(regionIndex: number | null): void;
+  /** Satellite imagery is unavailable (blocked host or offline). */
+  onImageryBlocked?(): void;
 }
 
 // Heights above the surface (globe radius = 1 ≈ 6,371 km). Kept tiny so the camera can come down
@@ -66,6 +68,8 @@ export class Globe {
   // Territory that changed hands in peace settlements: annexed region → new owner. Countries that
   // gained or lost land get their borders drawn from province outlines instead of Natural Earth admin-0.
   private owner = new Map<number, string>();
+  /** Satellite imagery could not be loaded: the map falls back to plain colours. */
+  imageryBlocked = false;
   /** When true, taps pick provinces instead of countries. */
   regionPick = false;
   private redrawn = new Set<string>();
@@ -121,6 +125,7 @@ export class Globe {
     // ---- Satellite imagery
     this.tiles = new TileLayer(this.scene, IMAGERY, this.renderer.capabilities.getMaxAnisotropy());
     this.tiles.onLoad = () => { this.dirty = true; };
+    this.tiles.onBlocked = () => { this.imageryBlocked = true; this.ev.onImageryBlocked?.(); };
 
     // ---- Country and control-area overlays: colour and opacity per map unit from a palette.
     const nV = g.meshPos.length / 2;

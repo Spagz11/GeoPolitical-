@@ -1,0 +1,15 @@
+{
+  "_note": "Territorial claims in force on 1 Oct 2026 between recognised states, checked by hand (major ones only). Each becomes a standing claim in the game: it weighs on relations and feeds tension, and is the claimant's war goal. Regions are Natural Earth admin-1 names of the country that holds them. Sources: Wikipedia articles on each dispute.",
+  "disputes": [
+    { "by": "VEN", "holder": "GUY", "regions": ["Barima-Waini", "Cuyuni-Mazaruni", "Pomeroon-Supenaam", "Potaro-Siparuni", "Upper Takutu-Upper Essequibo", "Essequibo Islands-West Demerara"],
+      "note": "Venezuela claims the Essequibo region (about two-thirds of Guyana); after a 2023 referendum it declared a 'Guayana Esequiba' state. The case is before the International Court of Justice.", "source": "https://en.wikipedia.org/wiki/Guayana_Esequiba" },
+    { "by": "IND", "holder": "PAK", "regions": ["Azad Kashmir", "Northern Areas"], "note": "India claims all of the former princely state of Jammu and Kashmir, including Pakistan-administered Azad Kashmir and Gilgit-Baltistan.", "source": "https://en.wikipedia.org/wiki/Kashmir_conflict" },
+    { "by": "PAK", "holder": "IND", "regions": ["Jammu and Kashmir", "Ladakh"], "note": "Pakistan claims Indian-administered Jammu and Kashmir and Ladakh.", "source": "https://en.wikipedia.org/wiki/Kashmir_conflict" },
+    { "by": "CHN", "holder": "IND", "regions": ["Arunachal Pradesh"], "note": "China claims most of Arunachal Pradesh as 'South Tibet'.", "source": "https://en.wikipedia.org/wiki/Arunachal_Pradesh#Sovereignty_dispute" },
+    { "by": "CHN", "holder": "TWN", "regions": ["Taoyuan", "Hsinchu", "Hsinchu City", "Miaoli", "Taichung City", "Changhua", "Yunlin", "Chiayi", "Tainan City", "Kaohsiung City", "Pingtung", "Taitung", "Hualien", "Yilan", "New Taipei City", "Keelung City", "Kinmen", "Penghu", "Nantou", "Taipei City", "Chiayi City"],
+      "note": "The People's Republic of China claims Taiwan and has not ruled out force.", "source": "https://en.wikipedia.org/wiki/Political_status_of_Taiwan" },
+    { "by": "SRB", "holder": "XKX", "regions": ["*"], "note": "Serbia does not recognise Kosovo's 2008 declaration of independence and claims it as an autonomous province.", "source": "https://en.wikipedia.org/wiki/Kosovo%E2%80%93Serbia_relations" },
+    { "by": "RUS", "holder": "UKR", "regions": ["Crimea", "Sevastopol", "Donets'k", "Luhans'k", "Zaporizhzhya", "Kherson"],
+      "note": "Russia declared the annexation of Crimea in 2014 and of Donetsk, Luhansk, Zaporizhzhia and Kherson oblasts in 2022, and writes their full borders into its constitution.", "source": "https://en.wikipedia.org/wiki/Russian_annexation_of_Donetsk,_Kherson,_Luhansk_and_Zaporizhzhia_oblasts" }
+  ]
+}

@@ -34,6 +34,10 @@ export interface WarState {
   owner: Record<number, string>;
   /** Public territorial claims: a country staking claim to a province another country owns. */
   claims: Claim[];
+  /** Tension from country A towards B, keyed 'A>B' (0–100, game model); war at 100. */
+  tension?: Record<string, number>;
+  /** Real territorial claims of 1 Oct 2026 have been added to `claims`. */
+  disputesSeeded?: boolean;
   /** Output ($bn) and population (millions) a region carried when it changed hands. */
   val?: Record<number, { gdp: number; pop: number }>;
 }
@@ -80,7 +84,9 @@ export function initWars(sc: Scenario): WarState {
     w.name = warName(sc, w);
     for (const c of [...w.attackers, ...w.defenders]) w.exhaustion[c] = 35; // MODEL: wars already years or months old
   }
-  return { wars, nextId: wars.length + 1, ctl, truces: {}, owner: {}, claims: [] };
+  const ws: WarState = { wars, nextId: wars.length + 1, ctl, truces: {}, owner: {}, claims: [], tension: {} };
+  seedDisputes(sc, ws);
+  return ws;
 }
 function warName(sc: Scenario, w: War) {
   const n = (c: string) => sc.countries[c]?.name || c;
@@ -206,6 +212,11 @@ export function makePeace(sc: Scenario, st: St, w: War, outcome: string) {
   for (const a of w.attackers) for (const d of w.defenders) st.war.truces[a < d ? `${a}|${d}` : `${d}|${a}`] = st.months + 36;
   settle(sc, st, w);
   pruneClaims(sc, st);
+  // Countries that lost recognised land keep claiming it (MODEL: as Ukraine does).
+  for (const [k, to] of Object.entries(w.ceded || {})) {
+    const home = sc.regions[+k].country;
+    if (home !== to && st.nations[home] && !st.war.claims.some((c) => c.by === home && c.region === +k)) st.war.claims.push({ by: home, region: +k, since: st.date });
+  }
   const moved = settlementText(sc, w);
   if (moved) w.outcome += ' ' + moved;
   return moved;
@@ -242,6 +253,17 @@ export function settle(sc: Scenario, st: St, w: War) {
   }
 }
 // ---- Territorial claims ------------------------------------------------------------------------------
+/** Add the real territorial claims of 1 Oct 2026 (data-overrides/disputes-2026-10.json). */
+export function seedDisputes(sc: Scenario, ws: WarState) {
+  if (ws.disputesSeeded) return;
+  ws.claims ||= [];
+  const idx = new Map(sc.regions.map((r, i) => [r.id, i]));
+  for (const d of sc.disputes || []) for (const id of d.regions) {
+    const i = idx.get(id);
+    if (i !== undefined && !ws.claims.some((c) => c.by === d.by && c.region === i)) ws.claims.push({ by: d.by, region: i, since: 'before 2026-10' });
+  }
+  ws.disputesSeeded = true;
+}
 /** Claims by `by` (optionally only against provinces `owner` holds now). */
 export function claimsBy(sc: Scenario, st: St, by: string, owner?: string) {
   return (st.war.claims || []).filter((c) => c.by === by && (!owner || ownerOf(sc, st, c.region) === owner));
