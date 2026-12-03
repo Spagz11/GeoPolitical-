@@ -46,7 +46,8 @@ seeded from real, sourced data, with modelled values labelled as such.
 - Regional unrest, investment, autonomy and crackdowns; independence referendums in democracies, declarations of independence where the state is weak; uprisings in annexed land.
 - Map modes for wealth and unrest by region; a card for every region.
 - Decisions are explained, not rolled: joining organisations follows their accession rules (eligibility, democracy, members' vetoes, ratification time), trade deals follow willingness and real trade agreements in force (customs unions negotiate as one), peace follows war-weariness.
-- Still to add: new states as full countries, regional elections, regional GDP for more countries (OECD, Eurostat), refugees and migration between regions.
+- Breakaway states become full countries run by the game: their regions' people and output, a share of the parent's debt and forces, their own government and elections, and recognition by other countries (you can recognise them too).
+- Still to add: regional elections, regional GDP for more countries (OECD, Eurostat), refugees and migration between regions.
 
 ## Later — Eras
 - Additional start dates (for example 1914, 1939, 1962, 1991, 2001), each with period borders, leaders and economies from historical datasets (CShapes 2.0, Maddison Project, Correlates of War).

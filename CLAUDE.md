@@ -20,7 +20,7 @@ The owner is building this to become a detailed, in-depth game; early playtests 
   - `src/sim/war.ts` — wars by province (`st.war.ctl` = region index → holder and share), casualties, exhaustion, peace and truces. At peace, provinces held ≥50% pass to the holder (`st.war.owner`, region index → owner) and the border moves; the globe redraws affected countries' borders from province outlines (`setTerritory`).
   - `src/sim/ai.ts` — AI governments' own goals each month (defence, budgets, trade deals, sanctions, wars, peace, BRICS, scheduled events).
   - `src/sim/politics.ts` — parliaments, governments, elections, coalitions, leadership challenges, protests, coups (`st.pol`). Territorial claims live in `st.war.claims` (war.ts) and in relations (diplomacy.ts).
-  - `src/sim/regions.ts` — regional unrest, movements, autonomy, referendums, secession (owner code `@<movement id>`), uprisings (`st.reg`). Region output/population move with `transferRegion` (war.ts).
+  - `src/sim/regions.ts` — regional unrest, movements, autonomy, referendums, secession (owner code `@<movement id>`), uprisings (`st.reg`). Seceded movements become full countries (`createState`, stored in `st.reg.states` and re-added to `sc.countries` by `registerStates` on load). Region output/population move with `transferRegion` (war.ts).
   - `src/sim/unsc.ts` — UN Security Council: members (real to 2028, then game elections), presidency, drafts, votes, vetoes.
   - `src/main.ts` — UI, game loop, saving (localStorage key `geopolitical.save.v6`; v4 and v5 saves are migrated).
   - `src/data.ts` — scenario types and loader.
@@ -47,6 +47,7 @@ The owner is building this to become a detailed, in-depth game; early playtests 
 - Natural Earth abbreviates some names; `merge-countries.mjs` picks the shortest unabbreviated name.
 - Overlays and lines sit only metres above the surface (the camera can come down to ~8 km); the ocean sphere just below writes depth so far-side overlays stay hidden. Tiles do not write depth.
 - GDP is in 2026 dollars (real growth only), so debt is deflated by inflation each month (capped at 10%/yr); don't add inflation to GDP.
+- War casualties are Lanchester-style (`CASUALTY_RATE`, calibrated to ~30k/month for Russia–Ukraine); fronts accelerate with superiority; amphibious reach `SEA_REACH_KM` needs sea control; capitulation at 85% of population occupied.
 - Annexed provinces are drawn by a separate mesh that writes the stencil buffer; the country overlay skips stencilled pixels (renderer needs `stencil: true`).
 - Testing imagery with Playwright here needs `proxy: { server: process.env.HTTPS_PROXY }` and `ignoreHTTPSErrors` (test only).
 

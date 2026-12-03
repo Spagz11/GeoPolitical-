@@ -27,6 +27,8 @@ export interface PolState {
   history: PolEvent[];
   protest: number; // 0–100 (MODEL)
   lowMonths: number; // months with approval under 32
+  /** Consecutive elections the current head of government's side has won (cost of ruling grows). */
+  terms?: number;
   honeymoon: number; // months left
   junta: number; // month index until which a military government rules (0 = none)
   lastLeg: string | null;
@@ -115,15 +117,21 @@ export const competitive = (p: PolState) => p.system !== 'closed' && p.regime !=
 // ---- Elections (MODEL) -----------------------------------------------------------------------------
 const noise = (sd: number) => (Math.random() + Math.random() + Math.random() - 1.5) * sd * 1.4;
 /** New seat shares after a swing against (or towards) the governing parties. */
+/**
+ * MODEL: the "cost of ruling" — governing parties lose about 2.25 points of the vote per election
+ * on average (Nannestad & Paldam, studies of European elections); here it grows by half again for
+ * each further consecutive term.
+ */
+const COST_OF_RULING = 2.25;
 function vote(p: PolState, approval: number, fptp: boolean, midterm: boolean) {
   const total = p.seats || p.parties.reduce((s, x) => s + x.seats, 0) || 1;
   // Votes drift back towards each party's starting support between elections, then swing.
-  let v = p.parties.map((x) => { const v0 = x.votes0 ?? x.seats / total; const now = x.votes ?? v0; return now + (v0 - now) * 0.3; });
+  let v = p.parties.map((x) => { const v0 = x.votes0 ?? x.seats / total; const now = x.votes ?? v0; return now + (v0 - now) * 0.15; });
   const gov = p.parties.map((x) => x.gov);
   const govShare = v.reduce((s, x, i) => s + (gov[i] ? x : 0), 0);
   // Incumbents gain or lose about a third of a point per approval point away from 50, minus wear;
   // a president's party loses ground in mid-term elections.
-  const swing = (approval - 50) * 0.35 - 2 - (midterm ? 3 : 0) + noise(3);
+  const swing = (approval - 50) * 0.35 - COST_OF_RULING * (1 + 0.5 * (p.terms || 0)) - (midterm ? 3 : 0) + noise(4);
   const target = Math.min(0.85, Math.max(0.05, govShare + swing / 100));
   const k = govShare > 0 ? target / govShare : 1, ko = govShare < 1 ? (1 - target) / (1 - govShare) : 1;
   v = v.map((s, i) => Math.max(0.001, s * (gov[i] ? k : ko) * (1 + noise(0.1))));
@@ -149,7 +157,11 @@ function formGovernment(p: PolState) {
   const total = p.seats || 1;
   if (p.parties.some((x) => x.gov) && govSeats(p) > total / 2) return false;
   const sorted = [...p.parties].sort((a, b) => b.seats - a.seats);
-  for (const lead of sorted.slice(0, 3)) {
+  // A government that lost its majority goes last: opposition parties get the first chance to
+  // build one (MODEL).
+  const oldLead = [...p.parties].filter((x) => x.gov).sort((a, b) => b.seats - a.seats)[0];
+  const order = sorted.slice(0, 3).sort((a, b) => Number(a === oldLead) - Number(b === oldLead));
+  for (const lead of order) {
     const dist = (x: Party) => (lead.position !== null && x.position !== null ? Math.abs(lead.position - x.position) : 99);
     const coalition = [lead];
     let seats = lead.seats;
@@ -157,12 +169,19 @@ function formGovernment(p: PolState) {
     if (seats > total / 2) { for (const x of p.parties) x.gov = coalition.includes(x); return true; }
   }
   if (!p.parties.some((x) => x.gov)) { sorted[0].gov = true; return true; }
+  // No majority anywhere: the largest mainstream party (not far left or far right, whom others
+  // refuse to support) governs as a minority if it now outnumbers the old government's party.
+  const main = sorted.find((x) => x.position === null || Math.abs(x.position) < 2.5);
+  if (main && oldLead && main !== oldLead && main.seats > oldLead.seats) { for (const x of p.parties) x.gov = x === main; return true; }
   return false;
 }
 
 function newLeader(sc: Scenario, code: string, p: PolState, party: Party | undefined, date: string, presidential: boolean): Leader {
   if (!party) return { name: presidential ? 'Independent candidate' : 'Opposition leader', party: null, since: date, game: true };
-  const useChair = party.leader && !(presidential && CHAIR_NOT_CANDIDATE.has(code));
+  // Party leaders are known as of 2026; after eight years (or once they have stood down) the game
+  // does not assume they still lead.
+  const stale = +date.slice(0, 4) - 2026 > 8 || p.history.some((h) => party.leader && h.text.includes(`${party.leader} stood down`));
+  const useChair = party.leader && !stale && !(presidential && CHAIR_NOT_CANDIDATE.has(code));
   return { name: useChair ? party.leader! : `${party.name} ${presidential ? 'candidate' : 'leader'}`, party: party.name, since: date, game: true };
 }
 
@@ -177,6 +196,16 @@ function runElection(sc: Scenario, st: St, code: string, e: Upcoming): string | 
   const fptp = /first-past-the-post|plurality|majoritarian|single-member/i.test(sc.politics.legislatures[code]?.votingSystem || '');
   const lines: string[] = [];
   const legislative = e.type !== 'executive' && p.parties.length >= 2;
+  // Long-serving leaders stand down before the election (MODEL: after 12 years in office or three
+  // election wins in a row); their party goes into the vote with a new leader.
+  const yearsIn = p.head.since ? (+date.slice(0, 4) - +p.head.since.slice(0, 4)) : 0;
+  if (p.system !== 'presidential' && p.head.party && (yearsIn >= 12 || (p.terms || 0) >= 3)) {
+    const old = p.head.name;
+    p.head = { name: `New ${p.head.party} leader`, party: p.head.party, since: date, game: true };
+    p.terms = 0;
+    lines.push(`${old} stood down after ${yearsIn} years; the ${p.head.party} chose a new leader.`);
+    p.history.unshift({ date, text: `${old} stood down after ${yearsIn} years.` });
+  }
   if (legislative) {
     const before = p.head.party;
     const midterm = p.system === 'presidential' && e.type === 'legislative';
@@ -189,10 +218,11 @@ function runElection(sc: Scenario, st: St, code: string, e: Upcoming): string | 
       const govLead = p.parties.filter((x) => x.gov).sort((a, b) => b.seats - a.seats)[0];
       if (changed && govLead && govLead.name !== before) {
         p.head = newLeader(sc, code, p, govLead, date, false);
+        p.terms = 0;
         p.honeymoon = 12; n.approval = Math.max(n.approval, 56);
         const partners = p.parties.filter((x) => x.gov && x !== govLead).map((x) => x.name);
         lines.push(`New government: ${p.head.name} (${govLead.name})${partners.length ? ` with ${partners.slice(0, 3).join(', ')}` : ''}.`);
-      } else lines.push(`${p.head.name}'s government ${govSeats(p) > p.seats / 2 ? 'keeps its majority' : 'stays on as a minority government'}.`);
+      } else { p.terms = (p.terms || 0) + 1; lines.push(`${p.head.name}'s government ${govSeats(p) > p.seats / 2 ? 'keeps its majority' : 'stays on as a minority government'}.`); }
     }
   }
   if (e.type === 'executive' || (e.type === 'general' && p.system !== 'parliamentary')) {
@@ -229,7 +259,7 @@ function reschedule(sc: Scenario, code: string, p: PolState, e: Upcoming, date: 
   if (p.upcoming.some((u) => u.type === e.type || (e.type !== 'executive' && u.type !== 'executive'))) return;
   const leg = sc.politics.legislatures[code];
   const years = e.type === 'executive' ? EXEC_TERM[code] || 5 : termYears(leg?.termLength || '') || 4;
-  p.upcoming.push({ date: ym(addMonths(date, years * 12)), type: e.type, body: e.body, real: false });
+  p.upcoming.push({ date: ym(addMonths(date, years * 12)), type: e.type, body: e.body === 'Constituent assembly' ? 'Parliament' : e.body, real: false });
   p.upcoming.sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -244,7 +274,7 @@ export function politicsMonth(sc: Scenario, st: St): PolNews[] {
     const big = n.gdp > 300 || code === st.player;
     // Honeymoon after a new government; wear after years in office (MODEL).
     const yearsIn = p.head.since ? Math.max(0, (+month.slice(0, 4) - +p.head.since.slice(0, 4))) : 0;
-    const offset = (p.honeymoon > 0 ? 6 * (p.honeymoon / 12) : 0) - Math.min(6, Math.max(0, yearsIn - 3) * 1.5);
+    const offset = (p.honeymoon > 0 ? 6 * (p.honeymoon / 12) : 0) - Math.min(10, Math.max(0, yearsIn - 2) * 2);
     n.approval = Math.max(2, Math.min(98, n.approval + offset * 0.1));
     if (p.honeymoon > 0) p.honeymoon--;
 

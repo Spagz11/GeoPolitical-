@@ -13,7 +13,7 @@ import {
 } from './sim/diplomacy';
 import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, annexedArea, ownerOf, regionValue, settle, settlementText, peaceThreshold, stakeClaims, renounceClaims, claimsBy, claimsOn, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
 import { aiMonth, answerPeace } from './sim/ai';
-import { initRegions, regionsMonth, regionAction, movementOf, movementRegions, movementById, movementBase, yesShare, investCost, isBreakaway, breakawayId, type RegionAction } from './sim/regions';
+import { initRegions, regionsMonth, regionAction, movementOf, movementRegions, movementById, movementBase, yesShare, investCost, isBreakaway, breakawayId, registerStates, statesOf, toggleRecognition, type RegionAction } from './sim/regions';
 import { initPolitics, politicsMonth, callSnapElection, govSeats, competitive, type Party } from './sim/politics';
 import { initUnsc, unscMonth, bindUnsc, councilMembers, presidency, isPermanent, tableDraft, memberVote, type Vote, type DraftKind } from './sim/unsc';
 import { FORCE_KEYS, type ForceKey } from './data';
@@ -182,6 +182,8 @@ let territoryKey = '';
 /** Push annexed regions and settled control areas to the globe when they change. */
 function syncTerritory() {
   if (!st) return;
+  // Labels for states created in the game, at their capital region.
+  for (const ns of Object.values(statesOf(st))) if (ns.country.capitalLonLat) globe.setLabel(ns.code, ns.country.capitalLonLat[0], ns.country.capitalLonLat[1], ns.country.areaKm2);
   const owner = st.war.owner || {};
   const settledWars = st.war.wars.filter((w) => w.ended && w.ceded);
   const hidden: number[] = [];
@@ -368,13 +370,14 @@ function kv(label: string, value: string, note = '', cls = '') {
 
 function countryView(code: string): string {
   if (st && focusRegion !== null && code === focus) return regionView(focusRegion);
-  if (isBreakaway(code)) return breakawayView(code);
+  if (isBreakaway(code) && !sc.countries[code]) return breakawayView(code);
   const c = sc.countries[code];
   if (!c) return '<p class="note">Nothing selected.</p>';
   const n = nationOf(code);
   const started = st && st.date !== sc.start;
   const simNote = (k: StatKey) => (started && n ? `game, from ${srcNote(c, k)}` : srcNote(c, k));
-  const status = c.status === 'sovereign' ? '' : `<span class="tag">${c.status.replace('-', ' ')}</span> `;
+  const ns = st ? statesOf(st)[code] : undefined;
+  const status = ns ? `<span class="tag">New state (game)</span> ` : c.status === 'sovereign' ? '' : `<span class="tag">${c.status.replace('-', ' ')}</span> `;
   const you = st && code === st.player ? '<span class="tag you">You</span> ' : '';
   const leader = (office: string | null, l: Country['headOfState'], fallback: string) => l
     ? `<div class="leader"><span>${esc(office || fallback)}</span><b>${esc(l.name)}${l.since ? `<br><span>since ${fmtDate(l.since)}</span>` : ''}</b></div>` : '';
@@ -388,7 +391,7 @@ function countryView(code: string): string {
   if (memb.length) h += `<div><h3>Member of</h3><div class="chips">${memb.map((id) => `<button data-mode="bloc" data-org="${id}">${esc(sc.diplomacy.organisations.find((o) => o.id === id)?.name || id)}</button>`).join('')}</div></div>`;
   h += territoryView(code) + conflictView(code);
   if (c.headOfState || c.headOfGovernment) {
-    h += `<div><h3>Leadership on 1 Oct 2026</h3><div class="leaders">${leader(c.headOfStateOffice, c.headOfState, 'Head of state')}${sameLeader ? '' : leader(c.headOfGovernmentOffice, c.headOfGovernment, 'Head of government')}</div>
+    h += `<div><h3>${ns ? "Leadership" : "Leadership on 1 Oct 2026"}</h3><div class="leaders">${leader(c.headOfStateOffice, c.headOfState, 'Head of state')}${sameLeader ? '' : leader(c.headOfGovernmentOffice, c.headOfGovernment, 'Head of government')}</div>
       <p class="src">${c.leaderSource === 'checked' ? `Checked against news reports${c.leaderSourceUrl?.startsWith('http') ? ` · <a href="${esc(c.leaderSourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}` : 'Source: Wikidata'}</p></div>`;
     const pol = st?.pol[code];
     if (pol && (pol.head.game || pol.state.game)) {
@@ -411,6 +414,7 @@ function countryView(code: string): string {
     ${kv('Area', c.areaKm2 ? Math.round(c.areaKm2).toLocaleString('en-US') + ' km²' : '—')}
   </div>`;
   h += econCard(code);
+  if (ns) h = `<p class="note"><b>Independent from ${esc(orgThe(sc, ns.parent))} since ${fmtDate(ns.since)}</b> (${ns.how === 'referendum' ? 'by referendum' : 'declared unilaterally'}). Recognised by ${ns.recognisedBy.length} of ${Object.keys(st!.nations).length - 1} countries${ns.recognisedBy.includes(ns.parent) ? `, including ${esc(orgThe(sc, ns.parent))}` : `; not by ${esc(orgThe(sc, ns.parent))}`}. Its people and output come from its regions' shares; its debt, taxes, budget and forces are inherited from ${esc(orgThe(sc, ns.parent))} in proportion (game model).</p>` + h;
   if (st && code !== st.player) h += forcesTable(code);
   const more: string[] = [];
   if (c.stats.lifeExpectancy) more.push(kv('Life expectancy', c.stats.lifeExpectancy.v.toFixed(1) + ' yrs', srcNote(c, 'lifeExpectancy')));
@@ -866,7 +870,7 @@ function onRegionPick(ri: number | null) {
   if (!claimPicks) {
     // Province map modes: open the region's card.
     focus = ownerOf(sc, st, ri); focusRegion = ri; tab = 'country'; sheetMin = false;
-    globe.select(isBreakaway(focus) ? null : focus); recolor(); paintWar(); renderSheet();
+    globe.select(isBreakaway(focus) && !sc.countries[focus] ? null : focus); recolor(); paintWar(); renderSheet();
     return;
   }
   const own = ownerOf(sc, st, ri);
@@ -967,6 +971,7 @@ function relationsBlock(code: string): string {
       ${isSanctioned ? `<button class="btn small" data-diplo="lift:${code}">Lift ${isSanctioned.level === 'comprehensive' ? 'embargo' : 'sanctions'}</button>` : `<button class="btn small danger" data-diplo="sanction:${code}">Sanction</button>`}
       ${isSanctioned?.level === 'comprehensive' ? '' : `<button class="btn small danger" data-diplo="embargo:${code}">Full embargo</button>`}
       ${noRel ? '' : `<button class="btn small danger" data-diplo="cut:${code}">Cut relations</button>`}
+      ${statesOf(st)[code] ? `<button class="btn small" data-act="recognise" data-v="${code}">${statesOf(st)[code].recognisedBy.includes(st.player) ? 'Withdraw recognition' : 'Recognise'}</button>` : ''}
       <button class="btn small danger" data-claim="start:${code}">Claim provinces</button>
       ${atWar(st, st.player, code) ? '<span class="tag war">At war</span>' : `<button class="btn small danger" data-war="declare:${code}">Declare war</button>`}
     </div>
@@ -1104,6 +1109,7 @@ function loadSave(): GameState | null {
 
 function startGame(g: GameState) {
   st = g;
+  registerStates(sc, st);
   bindUnsc(st);
   st.war.truces ||= {};
   st.war.owner ||= {};
@@ -1169,6 +1175,9 @@ document.addEventListener('click', (e) => {
     const [a, k] = el.dataset.ract.split(':');
     const r = regionAction(sc, st, Number(k), a as RegionAction);
     st.news.unshift({ date: st.date, text: r.text, tone: r.tone }); toast(r.text); save(); paintWar(); renderSheet(); renderTop();
+  } else if (el.dataset.act === 'recognise' && st && el.dataset.v) {
+    const r = toggleRecognition(sc, st, el.dataset.v);
+    st.news.unshift({ date: st.date, text: r.text, tone: r.tone }); toast(r.text); save(); renderSheet();
   } else if (el.dataset.act === 'regionback' && st) {
     focusRegion = null; paintWar(); renderSheet();
   } else if (el.dataset.act === 'allregions') {
@@ -1244,7 +1253,7 @@ function onPick(code: string | null, ui: number | null) {
   }
   focus = code || st.player;
   focusRegion = null;
-  globe.select(code && !isBreakaway(code) ? code : null);
+  globe.select(code && (!isBreakaway(code) || sc.countries[code]) ? code : null);
   recolor();
   if (code) { tab = 'country'; sheetMin = false; }
   renderSheet();

@@ -4,8 +4,8 @@
 // Wikidata and Wikipedia's regional GDP tables) and the major self-determination movements on
 // 1 Oct 2026 with their status and past referendums (movements.json). How unrest builds, when
 // referendums are called, how people vote and when regions break away are the game's model.
-import type { Scenario, Movement } from '../data';
-import type { GameState } from './model';
+import type { Scenario, Movement, Country } from '../data';
+import { createNation, type GameState } from './model';
 import { relation, shiftRelation, type DiploState } from './diplomacy';
 import { ownerOf, transferRegion, regionValue, landPower, type WarState } from './war';
 import type { PolMap } from './politics';
@@ -93,6 +93,8 @@ export function regionsMonth(sc: Scenario, st: St): RegNews[] {
   index(sc);
   const news: RegNews[] = [];
   const R = st.reg;
+  // Saves from before new states existed: turn regions that already broke away into states.
+  for (const id of Object.keys(R.independent)) { const m = movementById(sc, id); if (m && !st.nations[NEW_STATE + id]) createState(sc, st as StN, m, R.independent[id].how); }
   const name = (c: string) => { const x = sc.countries[c]?.name || c; return /^(United|Netherlands|Philippines|Democratic|Central African|Czech|Dominican|Bahamas|Gambia|Maldives|Solomon|Marshall)/.test(x) ? 'the ' + x : x; };
   // Regions that matter this month: movements, annexed and occupied land.
   const track = new Set<number>(Object.keys(R.unrest).map(Number));
@@ -197,6 +199,7 @@ export function regionsMonth(sc: Scenario, st: St): RegNews[] {
 function secede(sc: Scenario, st: St, m: Movement, how: 'referendum' | 'declared', yes?: number) {
   for (const i of movementRegions(sc, m)) if (ownerOf(sc, st, i) === m.country) { transferRegion(sc, st, i, NEW_STATE + m.id); delete st.reg.unrest[i]; }
   st.reg.independent[m.id] = { since: st.date, yes, how };
+  createState(sc, st as StN, m, how);
   const n = st.nations[m.country];
   if (n) { n.stability = Math.max(0, n.stability - 10); if (st.pol[m.country]) n.approval = Math.max(2, n.approval - 6); }
 }
@@ -244,4 +247,111 @@ export function regionAction(sc: Scenario, st: St, i: number, action: RegionActi
     case 'allow':
       return { ok: true, text: 'The referendum goes ahead as scheduled.' };
   }
+}
+
+// ---- New states ----------------------------------------------------------------------------------
+// A region that breaks away becomes a country the game runs like any other. Its people and output
+// are its regions' (real regional shares of the parent's totals); everything else — debt, taxes,
+// budget, armed forces, government — is inherited from the parent in proportion (game model).
+export interface NewState { code: string; parent: string; movement: string; since: string; how: 'referendum' | 'declared'; country: Country; recognisedBy: string[] }
+type StN = St & { reg: RegState & { states?: Record<string, NewState> } };
+
+/** Put the new states back into the scenario (after loading a save). */
+export function registerStates(sc: Scenario, st: GameState & { reg?: RegState }) {
+  for (const s of Object.values((st.reg as RegState & { states?: Record<string, NewState> })?.states || {})) sc.countries[s.code] = s.country;
+}
+export const statesOf = (st: GameState & { reg?: RegState }) => (st.reg as RegState & { states?: Record<string, NewState> })?.states || {};
+
+function neighboursOf(sc: Scenario, st: St, code: string) {
+  const out = new Set<string>();
+  sc.regions.forEach((r, i) => { if (ownerOf(sc, st, i) === code) for (const j of r.neighbors) { const o = ownerOf(sc, st, j); if (o !== code) out.add(o); } });
+  return [...out];
+}
+
+export function createState(sc: Scenario, st: StN, m: Movement, how: 'referendum' | 'declared') {
+  const code = NEW_STATE + m.id;
+  const parent = st.nations[m.country], pc = sc.countries[m.country];
+  if (!parent || !pc || st.nations[code]) return null;
+  const rs = sc.regions.map((_, i) => i).filter((i) => ownerOf(sc, st, i) === code);
+  if (!rs.length) return null;
+  let gdp = 0, pop = 0, area = 0, cap = rs[0], capPop = -1;
+  for (const i of rs) { const v = regionValue(sc, st, i); gdp += v.gdp; pop += v.pop; area += sc.regions[i].areaKm2; if (v.pop > capPop) { capPop = v.pop; cap = i; } }
+  // Shares of the parent before the split (its totals have already lost these regions).
+  const gShare = gdp / (parent.gdp + gdp), pShare = pop / (parent.population + pop);
+  const year = +st.date.slice(0, 4);
+  const from = `game: inherited from ${pc.name}`;
+  const stat = (v: number) => ({ v, y: year, s: from });
+  const pst = pc.stats;
+  const stats: Country['stats'] = {
+    gdp: { v: gdp, y: year, s: 'game: its regions\' share of national output' },
+    population: { v: pop, y: year, s: 'game: its regions\' population' },
+    gdpPerCapita: { v: (gdp * 1e9) / (pop * 1e6), y: year, s: 'game' },
+  };
+  for (const k of ['growth', 'growthNext', 'inflation', 'inflationNext', 'unemployment', 'revenue', 'expenditure', 'balance', 'milexGdp', 'healthGovPct', 'educationPct', 'lifeExpectancy', 'urbanPct', 'internetPct'] as const) {
+    if (pst[k]) stats[k] = stat(pst[k]!.v);
+  }
+  stats.debt = stat((parent.debt / parent.gdp) * 100);
+  stats.activeTroops = stat(Math.round(parent.active * pShare * 0.5));
+  const country: Country = {
+    code, name: m.name, officialName: m.name, status: how === 'referendum' ? 'sovereign' : 'partially-recognised',
+    units: [], neighbors: neighboursOf(sc, st, code), areaKm2: Math.round(area), continent: pc.continent, subregion: pc.subregion,
+    capital: sc.regions[cap].name, capitalLonLat: sc.regions[cap].label, currency: null, currencyCode: null,
+    government: pc.government, headOfStateOffice: 'Head of state', headOfGovernmentOffice: 'Head of government',
+    headOfState: { name: 'Provisional government', since: st.date, parties: [] }, headOfGovernment: { name: 'Provisional government', since: st.date, parties: [] },
+    leaderSource: null, flag: null, playable: true, stats,
+  };
+  sc.countries[code] = country;
+  const n = createNation(country, sc);
+  if (!n) return null;
+  // The new state takes its share of the parent's debt and armed forces (MODEL: half its population share).
+  n.debt = parent.debt * gShare; parent.debt -= n.debt;
+  const armyShare = pShare * 0.5;
+  n.active = Math.round(parent.active * armyShare); parent.active -= n.active; n.targetActive = n.active;
+  for (const k of Object.keys(parent.forces) as (keyof typeof parent.forces)[]) { const v = (parent.forces[k] || 0) * armyShare; n.forces[k] = v; parent.forces[k] = (parent.forces[k] || 0) - v; }
+  st.nations[code] = n;
+  // Government: the parent's system and regime; a founding election within a year.
+  const pp = st.pol[m.country];
+  st.pol[code] = {
+    system: pp?.system === 'closed' ? 'presidential' : pp?.system || 'parliamentary', regime: pp?.regime ?? null, regimeScore: null,
+    // Until its own parties are known, the parent's parties contest the first election with their
+    // national support (MODEL), in a 100-seat constituent assembly; no leaders are named.
+    parties: (pp?.parties || []).map((x) => ({ ...x, leader: null, gov: false, seats: Math.round((x.votes ?? x.seats / Math.max(1, pp!.seats)) * 100) })).filter((x) => x.seats >= 3),
+    seats: 100, head: { name: 'Provisional government', party: null, since: st.date, game: true }, state: { name: 'Provisional government', party: null, since: st.date, game: true },
+    upcoming: [{ date: addMonths(st.date, 12), type: 'legislative', body: 'Constituent assembly', real: false }], history: [{ date: st.date, text: `Independence from ${pc.name} (${how === 'referendum' ? 'by referendum' : 'declared'}).` }],
+    protest: 0, lowMonths: 0, honeymoon: 12, junta: 0, lastLeg: null,
+  };
+  // Relations and recognition (MODEL): an agreed referendum leaves the parent on good terms and most
+  // countries recognise the new state; a unilateral declaration makes the parent hostile and only
+  // the parent's rivals recognise it.
+  const recognisedBy: string[] = [];
+  if (how === 'referendum') {
+    shiftRelation(st, m.country, code, 30);
+    for (const c of Object.keys(st.nations)) if (c !== code && relation(sc, st, c, m.country) >= -20) recognisedBy.push(c);
+  } else {
+    shiftRelation(st, m.country, code, -70);
+    if (!st.diplo.noRel.includes(m.country < code ? `${m.country}|${code}` : `${code}|${m.country}`)) st.diplo.noRel.push(m.country < code ? `${m.country}|${code}` : `${code}|${m.country}`);
+    for (const c of Object.keys(st.nations)) if (c !== code && c !== m.country && relation(sc, st, c, m.country) < -30) recognisedBy.push(c);
+  }
+  // Neighbours learn who borders them now.
+  for (const nb of country.neighbors) { const cn = sc.countries[nb]; if (cn && !cn.neighbors.includes(code)) cn.neighbors.push(code); }
+  const states = ((st.reg as RegState & { states?: Record<string, NewState> }).states ||= {});
+  states[code] = { code, parent: m.country, movement: m.id, since: st.date, how, country, recognisedBy };
+  return states[code];
+}
+
+/** Player action: recognise (or withdraw recognition of) a new state (MODEL: the parent objects). */
+export function toggleRecognition(sc: Scenario, st: St, code: string): { ok: boolean; text: string; tone?: 'good' | 'bad' } {
+  const s = statesOf(st)[code];
+  if (!s) return { ok: false, text: 'Not a new state.' };
+  const me = st.player, name = sc.countries[code]?.name || code, parent = sc.countries[s.parent]?.name || s.parent;
+  if (me === code) return { ok: false, text: 'That is you.' };
+  if (s.recognisedBy.includes(me)) {
+    s.recognisedBy = s.recognisedBy.filter((c) => c !== me);
+    shiftRelation(st, me, code, -15); if (me !== s.parent) shiftRelation(st, me, s.parent, 5);
+    return { ok: true, text: `You withdrew recognition of ${name}.`, tone: 'bad' };
+  }
+  s.recognisedBy.push(me);
+  shiftRelation(st, me, code, 15);
+  if (me !== s.parent && !s.recognisedBy.includes(s.parent)) shiftRelation(st, me, s.parent, -15);
+  return { ok: true, text: `You recognised ${name} as an independent state.${!s.recognisedBy.includes(s.parent) && me !== s.parent ? ` ${parent} protests.` : ''}`, tone: 'good' };
 }

@@ -292,6 +292,14 @@ export class Globe {
     this.dirty = true;
   }
 
+  /** Add or move a country label (states created during the game). */
+  setLabel(code: string, lon: number, lat: number, area: number) {
+    const cur = this.countryLabel.get(code);
+    if (cur && cur.lon === lon && cur.lat === lat) return;
+    this.countryLabel.set(code, { lon, lat, area });
+    this.dirty = true;
+  }
+
   /** Fill provinces solid (province map modes) or hatched (occupation, claims). */
   setRegionSolid(solid: boolean) { this.regionMat.uniforms.uSolid.value = solid ? 1 : 0; this.dirty = true; }
 

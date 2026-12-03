@@ -101,7 +101,37 @@ function frontier(sc: Scenario, st: St, x: string, y: string) {
   }
   return out;
 }
-export const hasLandFront = (sc: Scenario, st: St, x: string, y: string) => frontier(sc, st, x, y).length > 0 || frontier(sc, st, y, x).length > 0;
+/** Gap between two regions' bounding boxes, km (0 if they overlap). */
+function gapKm(a: [number, number, number, number], b: [number, number, number, number]) {
+  const lat = ((a[1] + a[3] + b[1] + b[3]) / 4) * Math.PI / 180;
+  const dx = Math.max(0, a[0] - b[2], b[0] - a[2]) * 111.32 * Math.cos(lat);
+  const dy = Math.max(0, a[1] - b[3], b[1] - a[3]) * 110.57;
+  return Math.hypot(dx, dy);
+}
+/** MODEL: how far an amphibious landing can reach across water, km. */
+const SEA_REACH_KM = 120;
+/** x controls the sea: clearly stronger in the air and at sea than y (MODEL: 1.2 times). */
+export const seaControl = (st: St, x: string, y: string) => !!st.nations[x] && !!st.nations[y] && airNavalPower(st.nations[x]) >= airNavalPower(st.nations[y]) * 1.2;
+/**
+ * Regions of y that x can reach only across water (islands, the far side of a strait): within
+ * SEA_REACH_KM of land x holds, if x controls the sea (MODEL).
+ */
+function seaFrontier(sc: Scenario, st: St, x: string, y: string, land: number[]) {
+  if (!seaControl(st, x, y)) return [];
+  const mine: number[] = [];
+  sc.regions.forEach((_, j) => { if (heldBy(sc, st, j) === x) mine.push(j); });
+  const out: number[] = [];
+  for (const i of countryRegions(sc, st, y)) {
+    if (land.includes(i) || heldBy(sc, st, i) !== y) continue;
+    const b = sc.regions[i].bbox;
+    if (mine.some((j) => gapKm(b, sc.regions[j].bbox) <= SEA_REACH_KM)) out.push(i);
+  }
+  return out;
+}
+export const hasLandFront = (sc: Scenario, st: St, x: string, y: string) => {
+  const fx = frontier(sc, st, x, y), fy = frontier(sc, st, y, x);
+  return fx.length > 0 || fy.length > 0 || seaFrontier(sc, st, x, y, fx).length > 0 || seaFrontier(sc, st, y, x, fy).length > 0;
+};
 
 /** Area of `y`'s recognised territory held or annexed by others, km², and the share of its area. */
 export function occupiedArea(sc: Scenario, st: St, y: string) {
@@ -113,6 +143,17 @@ export function occupiedArea(sc: Scenario, st: St, y: string) {
     else if (c && c.by !== y) a += c.share * ar;
   }
   return { km2: a, share: tot ? a / tot : 0 };
+}
+/** Share of `y`'s people living in its land held by others (by region population shares). */
+export function occupiedPopShare(sc: Scenario, st: St, y: string) {
+  let a = 0, tot = 0;
+  for (const i of recognisedRegions(sc, y)) {
+    const p = sc.regions[i].popShare || 0, c = st.war.ctl[i], o = ownerOf(sc, st, i);
+    tot += p;
+    if (o !== y) a += p * (c && c.by === y ? 1 - c.share : 1);
+    else if (c && c.by !== y) a += p * c.share;
+  }
+  return tot ? a / tot : 0;
 }
 /** Land `x` gained from others in peace settlements, km². */
 export function annexedArea(sc: Scenario, st: St, x: string) {
@@ -269,6 +310,8 @@ export function cededNames(sc: Scenario, w: War, to?: string) {
 
 // ---- Monthly step ----------------------------------------------------------------------------------
 export interface WarNews { text: string; tone?: 'good' | 'bad'; involves: string[] }
+/** MODEL: killed and wounded per engaged enemy soldier per month (calibrated so Russia–Ukraine runs at roughly 30,000 a month combined). */
+const CASUALTY_RATE = 0.011;
 export function stepWars(sc: Scenario, st: St): WarNews[] {
   const news: WarNews[] = [];
   const fronts = new Map<string, number>(); // how many enemies each country is fighting
@@ -283,12 +326,30 @@ export function stepWars(sc: Scenario, st: St): WarNews[] {
         const px = landPower(nx) / fx * (1 - (w.exhaustion[x] || 0) / 250);
         const py = (landPower(ny) / fy) * 1.25 * (1 - (w.exhaustion[y] || 0) / 250);
         const r = px / Math.max(1, py);
-        // Area that changes hands this month, km² (MODEL: about 400 km² at a 1.7:1 advantage).
-        const area = Math.max(-500, Math.min(800, (r - 1) * 0.05 * 10000));
+        // Area that changes hands this month, km² (MODEL): near parity a slow grind (about 400 km²
+        // at 1.7:1, as in Ukraine); with overwhelming superiority a war of movement, at most a
+        // fifth of the defender's land a month.
+        const rr = Math.max(r, 1 / Math.max(0.01, r));
+        const pace = rr <= 2 ? (rr - 1) * 500 : 500 + 4000 * Math.pow(rr - 2, 1.5);
+        const loser = r >= 1 ? y : x;
+        // Cap: a fifth of the loser's populated land a month (empty land such as Greenland's ice does not count).
+        const natPop = (st.nations[loser]?.population || 0) * 1e6;
+        const cap = Math.max(800, 0.2 * recognisedRegions(sc, loser).reduce((a, i) => { const r = sc.regions[i]; return a + ((r.popShare * natPop) / Math.max(1, r.areaKm2) >= 1 ? r.areaKm2 : 0); }, 0));
+        const area = Math.sign(r - 1) * Math.min(pace, cap, r >= 1 ? Infinity : 500 + 4000 * Math.pow(Math.max(0, rr - 2), 1.5));
         moveFront(sc, st, x, y, area);
-        // Casualties, thousands per month: attackers lose more; both scale with force size.
-        const cx = (nx.active / fx) * 0.024 * 1.5 / Math.sqrt(Math.max(0.3, r)) / 1000;
-        const cy = (ny.active / fy) * 0.024 * Math.sqrt(Math.max(0.3, r)) / 1000;
+        // Casualties (MODEL, Lanchester-style): each side's losses come from the firepower facing
+        // it. Troops engaged: a side commits at most three times what the other can field; the
+        // firepower of each soldier follows its army's equipment (land power per soldier). Nobody
+        // loses more than 12% of its engaged troops in a month (beyond that, armies break instead).
+        const ax = nx.active / fx, ay = ny.active / fy;
+        const ex = Math.min(ax, ay * 3), ey = Math.min(ay, ax * 3);
+        const qx = landPower(nx) / Math.max(1, nx.active / 1000), qy = landPower(ny) / Math.max(1, ny.active / 1000);
+        const q = (qx + qy) / 2 || 1;
+        // The advancing side pays for assaulting prepared positions (up to 3 times the losses), less
+        // so the more superior it is; an outmatched side loses more as its lines collapse.
+        const pen = (adv: boolean, ratio: number) => (adv ? 3 / Math.max(1, ratio / 1.5) : 1) * Math.max(1, (1 / Math.max(0.01, ratio)) / 2);
+        const cx = Math.min(ex * 0.12, CASUALTY_RATE * ey * (qy / q) * pen(r >= 1, r) * (1 - (w.exhaustion[y] || 0) / 300)) / 1000;
+        const cy = Math.min(ey * 0.12, CASUALTY_RATE * ex * (qx / q) * pen(r < 1, 1 / Math.max(0.01, r)) * (1 - (w.exhaustion[x] || 0) / 300)) / 1000;
         hurt(w, nx, cx); hurt(w, ny, cy);
       } else {
         // Air and naval war: strikes damage the weaker side's economy and forces.
@@ -322,11 +383,30 @@ export function stepWars(sc: Scenario, st: St): WarNews[] {
     n.gdp *= (1 + next / 100) / (1 + n.levels.war / 100);
     n.levels.war = next;
   }
+  // Capitulation (MODEL): a side whose land holding 85% of its people is lost, or whose army has
+  // shrunk below a tenth of its pre-war size while exhausted, gives up; the war ends on the
+  // current lines (remote territories such as Greenland stay with it).
+  for (const w of activeWars(st)) {
+    for (const side of [w.attackers, w.defenders]) {
+      const out = side.filter((c) => st.nations[c]);
+      if (!out.length) continue;
+      const gone = out.every((c) => {
+        const n = st.nations[c];
+        const peace = sc.countries[c]?.stats.activeTroops?.v ?? n.active;
+        return occupiedPopShare(sc, st, c) >= 0.85 || (n.active < peace * 0.1 && (w.exhaustion[c] || 0) >= 90);
+      });
+      if (!gone) continue;
+      const who = out.map((c) => sc.countries[c]?.name || c).join(' and ');
+      const moved = makePeace(sc, st, w, `${who} capitulated.`);
+      news.push({ text: `${who} ${out.length > 1 ? 'capitulate' : 'capitulates'}: the ${w.name} is over.${moved ? ' ' + moved : ''}`, tone: side.includes(st.player) ? 'bad' : undefined, involves: [...w.attackers, ...w.defenders] });
+      break;
+    }
+  }
   // Peace between AI countries when one side is worn out (the player decides for themselves).
   for (const w of activeWars(st)) {
     if ([...w.attackers, ...w.defenders].includes(st.player)) continue;
     const ax = Math.max(...w.attackers.map((c) => w.exhaustion[c] || 0)), dx = Math.max(...w.defenders.map((c) => w.exhaustion[c] || 0));
-    if ((ax > 80 || dx > 80) && Math.random() < 0.08) {
+    if (ax > 80 || dx > 80) {
       const moved = makePeace(sc, st, w, ax > dx ? 'The attackers gave up; front lines froze.' : 'Ceasefire on the current front lines.');
       news.push({ text: `Ceasefire in the ${w.name}.${moved ? ' ' + moved : ''}`, involves: [...w.attackers, ...w.defenders] });
     }
@@ -343,12 +423,15 @@ function hurt(w: War, n: Nation, thousands: number) {
 function moveFront(sc: Scenario, st: St, x: string, y: string, area: number) {
   if (Math.abs(area) < 1) return;
   if (area > 0) {
-    const fr = frontier(sc, st, x, y);
+    const land = frontier(sc, st, x, y);
+    const sea = seaFrontier(sc, st, x, y, land);
+    const fr = [...land, ...sea];
     if (!fr.length) return;
     // Partly held regions first, then fresh ones.
     // Partly held regions and provinces x has claimed are pushed hardest (its war goals).
     const claimed = new Set((st.war.claims || []).filter((c) => c.by === x).map((c) => c.region));
-    const weight = (i: number) => (st.war.ctl[i]?.by === x ? 3 : 1) * (claimed.has(i) ? 3 : 1);
+    // Landings across water go slower than advances over land (MODEL: half).
+    const weight = (i: number) => (st.war.ctl[i]?.by === x ? 3 : 1) * (claimed.has(i) ? 3 : 1) * (sea.includes(i) ? 0.5 : 1);
     const tot = fr.reduce((s, i) => s + weight(i), 0);
     for (const i of fr) {
       const r = sc.regions[i], c = st.war.ctl[i];
