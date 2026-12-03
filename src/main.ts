@@ -261,6 +261,7 @@ function renderStart(filter = '') {
     el.className = 'glass';
     el.innerHTML = `<div><h1>GeoPolitical</h1><p class="lede">The world on 1 October 2026, from IMF, World Bank, SIPRI and IISS data. Pick a country to lead.</p></div>
       <div id="resume"></div>
+      <details class="assess" id="versionbox"></details>
       <input type="search" id="search" placeholder="Search countries or leaders" autocomplete="off">
       <div class="pick" id="picklist"></div>
       <button class="btn primary block" id="lead" data-act="lead" disabled>Choose a country</button>`;
@@ -269,6 +270,7 @@ function renderStart(filter = '') {
   }
   $('resume').innerHTML = saved ? `<button class="btn block" data-act="resume">Continue as ${esc(sc.countries[saved.player]?.name)} · ${fmtDate(saved.date)}</button>` : '';
   $('picklist').innerHTML = listHtml || '<p class="note">No country matches.</p>';
+  if (!$('versionbox').innerHTML) $('versionbox').innerHTML = `<summary><b>${IN_CLAUDE ? 'Home Screen version' : 'Claude version'} and game codes</b></summary>${versionBlock()}`;
   requestAnimationFrame(updateInsets);
   const lead = $<HTMLButtonElement>('lead');
   lead.disabled = !chosen;
@@ -303,11 +305,11 @@ function renderSheet() {
   const el = $('sheet');
   el.hidden = false;
   el.className = 'glass' + (sheetMin ? ' min' : '');
-  const tabs: [typeof tab, string][] = [['country', 'Country'], ['economy', 'Economy'], ['trade', 'Trade'], ['diplomacy', 'Diplomacy'], ['military', 'Military'], ['politics', 'Politics'], ['un', 'UN'], ['world', 'World'], ['events', 'Events']];
+  const tabs: [typeof tab, string][] = [['country', 'Country'], ['events', 'Events'], ['economy', 'Economy'], ['trade', 'Trade'], ['diplomacy', 'Diplomacy'], ['military', 'Military'], ['politics', 'Politics'], ['un', 'UN'], ['world', 'World']];
   const body = el.querySelector('.body');
   // Keep the scroll position when the same tab redraws; start at the top on a new tab.
-  const scroll = body && el.dataset.tab === tab ? body.scrollTop : 0;
-  el.dataset.tab = tab;
+  const scroll = body && el.dataset.shown === tab ? body.scrollTop : 0;
+  el.dataset.shown = tab; // not data-tab: that marks the tab buttons the click handler looks for
   el.innerHTML = `<button class="grab" data-act="sheet" aria-label="${sheetMin ? 'Expand panel' : 'Collapse panel'}"><i></i></button>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
     <div class="body">${tab === 'country' ? countryView(focus || st.player) : tab === 'economy' ? economyView() : tab === 'trade' ? tradeView() : tab === 'diplomacy' ? diplomacyView() : tab === 'military' ? militaryView() : tab === 'politics' ? politicsView(focus || st.player) : tab === 'un' ? unView() : tab === 'events' ? eventsView() : worldView()}</div>`;
@@ -797,7 +799,7 @@ let evPrompt = '';
 let evBusy: AbortController | null = null;
 function eventsView(): string {
   const log = st!.directorLog || [];
-  return `<div><h3>Steer the world</h3>
+  return `${versionBlock()}<div><h3>Steer the world</h3>
     <p class="note">Type what should happen, e.g. "California secedes from the United States", "Germany demands Pomerania and Silesia from Poland", "coup in Venezuela", "Japan joins NATO". You see the changes before they apply. These are your scenario events, not real data.</p>
     <textarea id="evtext" rows="3" placeholder="What happens next?">${esc(evText)}</textarea>
     <div class="row">
@@ -1174,7 +1176,13 @@ function tick() {
     }
     const d = document.getElementById('date');
     if (d) d.textContent = fmtDate(st.date);
-    if (changedMonth) { save(); renderTop(); renderSheet(); recolor(); paintWar(); }
+    if (changedMonth) {
+      save(); renderTop();
+      // Redrawing would replace a text box the player is typing in.
+      const typing = document.activeElement instanceof HTMLTextAreaElement || (document.activeElement instanceof HTMLInputElement && document.activeElement.closest('#sheet'));
+      if (!typing) renderSheet();
+      recolor(); paintWar();
+    }
   }
   requestAnimationFrame(tick);
 }
@@ -1185,8 +1193,13 @@ function save() { try { if (st) localStorage.setItem(SAVE_KEY, JSON.stringify(st
 function loadSave(): GameState | null {
   try {
     const s = localStorage.getItem(SAVE_KEY) || OLD_SAVE_KEYS.map((k) => localStorage.getItem(k)).find(Boolean) || null;
-    const g = s ? (JSON.parse(s) as GameState) : null;
-    if (!g || !g.diplo || !g.war || !g.unsc || !sc.countries[g.player]) return null;
+    return s ? migrate(JSON.parse(s) as GameState) : null;
+  } catch { return null; }
+}
+/** Bring a saved game (any supported version) up to the current shape; null if unusable. */
+function migrate(g: GameState | null): GameState | null {
+  try {
+    if (!g || !g.diplo || !g.war || !g.unsc || !g.player) return null;
     // Saves from phase 5 (version 4): add politics from the 1 Oct 2026 data.
     if ((g.version as number) === 4) {
       g.pol = initPolitics(sc); g.war.claims ||= []; (g as { version: number }).version = 5;
@@ -1203,8 +1216,56 @@ function loadSave(): GameState | null {
     }
     // Saves from phase 6 (version 5): add regions (unrest from the 1 Oct 2026 movements).
     if ((g.version as number) === 5) { g.reg = initRegions(sc, g); g.version = 6; }
-    return g.version === 6 && g.pol && g.reg ? g : null;
+    if (g.version !== 6 || !g.pol || !g.reg) return null;
+    registerStates(sc, g);
+    return sc.countries[g.player] ? g : null;
   } catch { return null; }
+}
+
+// ---- Game codes: move a game between the Home Screen app and the Claude version ----------------
+const CLAUDE_URL = 'https://claude.ai/artifact/CQjv8FKdas2be8PoAERhwu';
+const PAGES_URL = 'https://spagz11.github.io/GeoPolitical-/';
+const IN_CLAUDE = 'claude' in window;
+async function gameCode(g: GameState): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(g));
+  const gz = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < gz.length; i += 0x8000) bin += String.fromCharCode(...gz.subarray(i, i + 0x8000));
+  return 'GP1:' + btoa(bin);
+}
+async function readGameCode(code: string): Promise<GameState | null> {
+  try {
+    const raw = atob(code.trim().replace(/^GP1:/, '').replace(/\s+/g, ''));
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return migrate(JSON.parse(text) as GameState);
+  } catch { return null; }
+}
+/** Copy the current game as a code (Safari needs the clipboard call made during the tap). */
+async function copyGameCode(): Promise<boolean> {
+  if (!st) return false;
+  const p = gameCode(st);
+  try {
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': p.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+      return true;
+    }
+  } catch { /* try the plain way */ }
+  try { await navigator.clipboard.writeText(await p); return true; } catch { return false; }
+}
+/** The version switch, shown on the start screen and in the Events tab. */
+function versionBlock(): string {
+  return `<div class="versions">
+    <p class="note">${IN_CLAUDE ? 'You are playing the <b>Claude version</b>: Claude reads the commands you type in the Events tab. Satellite imagery is not available here.' : 'You are playing the <b>Home Screen version</b>. In the <b>Claude version</b> (on claude.ai), Claude reads the world events you type in the Events tab.'}</p>
+    <div class="row">
+      <a class="btn small" href="${IN_CLAUDE ? PAGES_URL : CLAUDE_URL}" target="_blank" rel="noopener">Open the ${IN_CLAUDE ? 'Home Screen' : 'Claude'} version</a>
+      ${st ? '<button class="btn small" data-act="copycode">Copy game code</button>' : ''}
+    </div>
+    <details class="assess"><summary>Load a game code</summary>
+      <p class="note">Copy the game code in one version, then paste it here to carry on the same game.</p>
+      <textarea id="codein" rows="3" placeholder="Paste a game code (starts with GP1:)"></textarea>
+      <button class="btn small primary" data-act="loadcode">Load game</button></details></div>`;
 }
 
 function startGame(g: GameState) {
@@ -1230,6 +1291,7 @@ function startGame(g: GameState) {
 
 // ---------------------------------------------------------------------------------------------
 // Events
+document.addEventListener('input', (e) => { const t = e.target as HTMLElement; if (t.id === 'evtext') evText = (t as HTMLTextAreaElement).value; });
 document.addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
   const el = t.closest<HTMLElement>('[data-act],[data-tab],[data-mode],[data-speed],[data-focus],[data-pick],[data-diplo],[data-offer],[data-war],[data-unvote],[data-claim],[data-pol],[data-region],[data-ract],[data-ev]');
@@ -1267,6 +1329,11 @@ document.addEventListener('click', (e) => {
     if (action === 'cut' && el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to confirm'; return; }
     if (action === 'leave' && el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to leave'; return; }
     runAction(action as DiploAction, target);
+  } else if (el.dataset.act === 'copycode') {
+    void copyGameCode().then((ok) => toast(ok ? 'Game code copied. Open the other version and paste it under "Load a game code".' : 'Could not copy the game code here.'));
+  } else if (el.dataset.act === 'loadcode') {
+    const t = (document.getElementById('codein') as HTMLTextAreaElement | null)?.value || '';
+    void readGameCode(t).then((g) => { if (!g) { toast('That game code could not be read. Copy it again in full.'); return; } speed = 0; startGame(g); save(); toast(`Loaded: ${sc.countries[g.player]?.name}, ${fmtDate(g.date)}.`); });
   } else if (el.dataset.ev && st) {
     void eventsAction(el.dataset.ev);
   } else if (el.dataset.region && st) {
