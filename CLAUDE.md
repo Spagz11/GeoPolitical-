@@ -22,6 +22,7 @@ The owner is building this to become a detailed, in-depth game; early playtests 
   - `src/sim/politics.ts` — parliaments, governments, elections, coalitions, leadership challenges, protests, coups (`st.pol`). Territorial claims live in `st.war.claims` (war.ts) and in relations (diplomacy.ts).
   - `src/sim/regions.ts` — regional unrest, movements, autonomy, referendums, secession (owner code `@<movement id>`), uprisings (`st.reg`). Seceded movements become full countries (`createState`, stored in `st.reg.states` and re-added to `sc.countries` by `registerStates` on load). Region output/population move with `transferRegion` (war.ts).
   - `src/sim/director.ts` — Events tab: operations (`Op`), checking, applying, the built-in parser and the prompt/tools for Claude (`sample` capability in the artifact build).
+  - `src/sim/internal.ts` — stability-driven insurgencies (`st.reg.ins`) and civil wars: rebels become a state (`@R<n>`, tracked in `st.reg.rebels`) and a `civil` war; WGI stability from `public/data/stability.json` (`fetch-stability.mjs`).
   - `src/sim/unsc.ts` — UN Security Council: members (real to 2028, then game elections), presidency, drafts, votes, vetoes.
   - `src/main.ts` — UI, game loop, saving (localStorage key `geopolitical.save.v6`; v4 and v5 saves are migrated).
   - `src/data.ts` — scenario types and loader.
@@ -38,6 +39,8 @@ The owner is building this to become a detailed, in-depth game; early playtests 
 - Diplomatic decisions (joining, trade deals, peace, allies joining wars) are deterministic with reasons (`assessJoin`, `assessDeal`, `peaceThreshold`); keep them that way, the owner asked for no dice.
 - `data-overrides/disputes-2026-10.json` → `public/data/disputes.json` (build-region-stats.mjs): real territorial claims, seeded into `st.war.claims`. AI wars come from `tensionMonth` in ai.ts (no dice).
 - Artifact build: `node scripts/build-artifact.mjs` after `npm run build` → `dist-artifact/` (published with capabilities `{sample:{}}` at https://claude.ai/artifact/CQjv8FKdas2be8PoAERhwu). Artifacts serve no .bin, so those ship as `.b64.txt`.
+- Borders are Natural Earth 1:10m (build-geometry.mjs, mapshaper 30% keep-shapes). build-regions.mjs keeps the existing order of `regions.json` and appends new regions at the end, because saves store region indices.
+- War kinds: `limited` (border war, ends at `until`, no capitulation, no allies), `civil`; AI attackers settle once `goalsMet`. Nuclear pairs only get border wars.
 - Base map = internationally recognised borders (Crimea → Ukraine, Golan → Syria are moved in build-geometry.mjs); de facto control is the overlay layer.
 - `.github/workflows/deploy.yml` — GitHub Pages deploy on push to `main`.
 

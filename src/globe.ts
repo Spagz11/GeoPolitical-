@@ -305,6 +305,9 @@ export class Globe {
     this.dirty = true;
   }
 
+  /** Remove a country's label (a country absorbed by another during the game). */
+  removeLabel(code: string) { if (this.countryLabel.delete(code)) this.dirty = true; }
+
   /** Fill provinces solid (province map modes) or hatched (occupation, claims). */
   setRegionSolid(solid: boolean) { this.regionMat.uniforms.uSolid.value = solid ? 1 : 0; this.dirty = true; }
 

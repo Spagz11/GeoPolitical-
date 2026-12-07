@@ -9,6 +9,7 @@ import { createNation, type GameState } from './model';
 import { relation, shiftRelation, type DiploState } from './diplomacy';
 import { ownerOf, transferRegion, regionValue, landPower, type WarState } from './war';
 import type { PolMap } from './politics';
+import type { Insurgency } from './internal';
 
 export interface Referendum { movement: string; date: string; held?: boolean; yes?: number; blocked?: boolean }
 export interface RegState {
@@ -26,6 +27,9 @@ export interface RegState {
   independent: Record<string, { since: string; yes?: number; how: 'referendum' | 'declared' | 'agreed' }>;
   /** Output lost to unrest, by country (fraction, applied as a level). */
   drag: Record<string, number>;
+  /** Insurgencies by country and rebel administrations from civil wars (internal.ts). */
+  ins?: Record<string, Insurgency>;
+  rebels?: Record<string, { gov: string; war: number; done?: boolean }>;
 }
 type St = GameState & { diplo: DiploState; war: WarState; pol: PolMap; reg: RegState };
 

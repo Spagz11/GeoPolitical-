@@ -32,6 +32,12 @@ export interface PolState {
   honeymoon: number; // months left
   junta: number; // month index until which a military government rules (0 = none)
   lastLeg: string | null;
+  /** Form of government and titles changed in the game (Events tab), shown instead of the 1 Oct 2026 data. */
+  form?: string;
+  stateTitle?: string;
+  officialName?: string;
+  /** The country's name changed in the game. */
+  renamed?: string;
 }
 export type PolMap = Record<string, PolState>;
 type St = GameState & { diplo: DiploState; pol: PolMap };

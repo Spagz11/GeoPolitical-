@@ -54,6 +54,14 @@ seeded from real, sourced data, with modelled values labelled as such.
 - Real territorial disputes of 1 Oct 2026 as standing claims; losers of wars keep claiming lost land.
 - Events tab: typed commands become checked operations (war, peace, secession, transfers, claims, coups, leaders, memberships, shocks); read by the game, by Claude in the artifact version, or by pasting a prompt into the Claude app.
 
+## 0.9 — Wars and internal conflict (done)
+- Starting stability from World Bank WGI political stability (2024); insurgencies seeded from real ongoing conflicts.
+- Civil wars: insurgency plus a shock (coup, lost war, collapse, mass protests) splits off a rebel state that fights the government; rebels can win, lose or freeze the war.
+- Border wars (short limited clashes), war goals (attackers settle once they hold their claims), stalemate and post-war weariness, nuclear pairs limited to border wars.
+- Relations: at war at most −85 (border war −60); past wars weigh for 15 years.
+- Events tab: local parser handles forms of government (kingdom, empire, theocracy…), renaming, unification/annexation, civil wars, revolutions, insurgency, several commands at once.
+- Borders upgraded to Natural Earth 1:10m so they match the imagery.
+
 ## Later — Eras
 - Additional start dates (for example 1914, 1939, 1962, 1991, 2001), each with period borders, leaders and economies from historical datasets (CShapes 2.0, Maddison Project, Correlates of War).
 

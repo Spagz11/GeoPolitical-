@@ -69,9 +69,12 @@ export function initDiplomacy(sc: Scenario): DiploState {
 }
 
 // ---- Relations ---------------------------------------------------------------------------------
-export interface RelationParts { voting: number | null; blocs: { id: string; w: number }[]; designation: { name: string; v: number } | null; sanctions: number; claims: number; hostility: { level: string; note: string } | null; noRelations: boolean; trade: number; changes: number; total: number }
+export interface RelationParts { voting: number | null; blocs: { id: string; w: number }[]; designation: { name: string; v: number } | null; sanctions: number; claims: number; hostility: { level: string; note: string } | null; noRelations: boolean; trade: number; changes: number; total: number;
+  /** At war now, or the lasting penalty of a past war in the game. */
+  war: { now: boolean; past: number; since?: string } }
 
 /** Shares of A's trade with B (0–1). */
+const monthsBetween = (from: string, to: string) => { const [y1, m1] = from.split('-').map(Number), [y2, m2] = to.split('-').map(Number); return (y2 - y1) * 12 + (m2 - m1); };
 function tradeShare(sc: Scenario, a: string, b: string) {
   const fa = sc.trade.flows[a];
   if (!fa?.[b]) return 0;
@@ -90,13 +93,20 @@ export function relationParts(sc: Scenario, st: GameState & { diplo: DiploState 
   const blocSum = Math.min(50, blocs.reduce((s, x) => s + x.w, 0));
   const sanc = (sanctioned(st, a, b) ? -25 : 0) + (sanctioned(st, b, a) ? -25 : 0);
   let h = sc.diplomacy.hostilities.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)) || null;
-  // A war of 1 Oct 2026 that has since ended in the game: hostile, no longer at war.
-  const wars = (st as { war?: { wars: { attackers: string[]; defenders: string[]; ended?: string }[] } }).war?.wars;
-  if (h?.level === 'war' && wars) {
-    const between = (w: { attackers: string[]; defenders: string[] }) => (w.attackers.includes(a) && w.defenders.includes(b)) || (w.attackers.includes(b) && w.defenders.includes(a));
-    const last = wars.filter(between);
-    if (last.length && last.every((w) => w.ended)) h = { ...h, level: 'hostile', note: `ceasefire since ${last.map((w) => w.ended!).sort().pop()!.slice(0, 7)} after ${h.note.replace(/\.$/, '')}` };
+  // Wars between the two in the game. A war of 1 Oct 2026 that has since ended: hostile, no longer at war.
+  const wars = (st as { war?: { wars: { attackers: string[]; defenders: string[]; start: string; ended?: string; limited?: boolean }[] } }).war?.wars || [];
+  const between = wars.filter((w) => (w.attackers.includes(a) && w.defenders.includes(b)) || (w.attackers.includes(b) && w.defenders.includes(a)));
+  const live = between.find((w) => !w.ended);
+  if (h?.level === 'war' && between.length && !live) h = { ...h, level: 'hostile', note: `ceasefire since ${between.map((w) => w.ended!).sort().pop()!.slice(0, 7)} after ${h.note.replace(/\.$/, '')}` };
+  // MODEL: a past war in the game weighs on relations: −45 for a full war, −20 for a border war,
+  // fading to nothing over 15 years.
+  let past = 0;
+  for (const w of between) {
+    if (!w.ended) continue;
+    const years = (monthsBetween(w.ended, st.date)) / 12;
+    past = Math.min(past, -(w.limited ? 20 : 45) * Math.max(0, 1 - years / 15));
   }
+  past = Math.round(past);
   // Public territorial claims either way (MODEL: −12, −2 per extra province, at most −40).
   const wst = (st as { war?: { claims?: { by: string; region: number }[]; owner?: Record<number, string> } }).war;
   const ownerOf = (i: number) => wst?.owner?.[i] ?? sc.regions[i].country;
@@ -106,10 +116,11 @@ export function relationParts(sc: Scenario, st: GameState & { diplo: DiploState 
   const noRel = d.noRel.includes(pair(a, b));
   const trade = Math.round(Math.min(10, (tradeShare(sc, a, b) + tradeShare(sc, b, a)) * 40));
   const changes = d.rel[pair(a, b)] || 0;
-  let total = (voting ?? 0) + blocSum + (des ? des.penalty : 0) + Math.max(-40, sanc) + (noRel ? -30 : 0) + trade + changes + claims;
+  let total = (voting ?? 0) + blocSum + (des ? des.penalty : 0) + Math.max(-40, sanc) + (noRel ? -30 : 0) + trade + changes + claims + past;
   if (h) total = h.level === 'war' ? Math.min(total, -85) : total - 35;
+  if (live) total = Math.min(total, live.limited ? -60 : -85);
   total = Math.max(-100, Math.min(100, Math.round(total)));
-  return { voting: voting === null ? null : Math.round(voting), blocs, designation: des ? { name: des.name, v: des.penalty } : null, sanctions: Math.max(-40, sanc), claims, hostility: h ? { level: h.level, note: h.note } : null, noRelations: noRel, trade, changes: Math.round(changes), total };
+  return { voting: voting === null ? null : Math.round(voting), blocs, designation: des ? { name: des.name, v: des.penalty } : null, sanctions: Math.max(-40, sanc), claims, hostility: h ? { level: h.level, note: h.note } : null, noRelations: noRel, trade, changes: Math.round(changes), total, war: { now: !!live, past, since: live?.start } };
 }
 export const relation = (sc: Scenario, st: GameState & { diplo: DiploState }, a: string, b: string) => relationParts(sc, st, a, b).total;
 
@@ -299,6 +310,7 @@ export function tariffReaction(sc: Scenario, st: GameState & { diplo: DiploState
 export function diplomacyMonth(sc: Scenario, st: GameState & { diplo: DiploState }): { text: string; tone?: 'good' | 'bad' }[] {
   const d = st.diplo, me = st.player, news: { text: string; tone?: 'good' | 'bad' }[] = [];
   for (const k of Object.keys(d.rel)) { d.rel[k] *= 0.985; if (Math.abs(d.rel[k]) < 0.5) delete d.rel[k]; }
+  // (Wars set their own floor in relationParts, so fading changes never make enemies friendlier.)
   d.offers = d.offers.filter((o) => o.expires > st.months);
   // Ratification of approved applications: checked again when due; a member that now objects stalls it.
   for (const a of [...(d.accessions || [])]) {

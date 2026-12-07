@@ -21,6 +21,11 @@ export interface War {
   outcome?: string;
   /** Regions that changed hands when the war ended (region index → new owner). */
   ceded?: Record<number, string>;
+  /** A border war: clashes and strikes along the border, no advance; ends by `until` (months index) unless it escalates. */
+  limited?: boolean;
+  until?: number;
+  /** A civil war: the government (defender) against rebels who hold part of the country. */
+  civil?: string;
 }
 export interface RegionControl { by: string; share: number }
 export interface WarState {
@@ -84,14 +89,20 @@ export function initWars(sc: Scenario): WarState {
     w.name = warName(sc, w);
     for (const c of [...w.attackers, ...w.defenders]) w.exhaustion[c] = 35; // MODEL: wars already years or months old
   }
-  const ws: WarState = { wars, nextId: wars.length + 1, ctl, truces: {}, owner: {}, claims: [], tension: {} };
+  // MODEL: open hostility on 1 Oct 2026 (sourced in diplomacy-2026-10.json) starts as tension of 40 both ways.
+  const tension: Record<string, number> = {};
+  for (const h of sc.diplomacy.hostilities.filter((x) => x.level === 'hostile')) { tension[`${h.a}>${h.b}`] = 40; tension[`${h.b}>${h.a}`] = 40; }
+  const ws: WarState = { wars, nextId: wars.length + 1, ctl, truces: {}, owner: {}, claims: [], tension };
   seedDisputes(sc, ws);
   return ws;
 }
 function warName(sc: Scenario, w: War) {
   const n = (c: string) => sc.countries[c]?.name || c;
+  if (w.civil) return `${n(w.civil)} civil war${w.limited ? ' (flare-up)' : ''}`;
+  if (w.limited) return `${n(w.attackers[0])}–${n(w.defenders[0])} border war`;
   return `${w.attackers.map(n).join(' & ')} – ${w.defenders.map(n).join(' & ')} war`;
 }
+const monthsSince = (from: string, to: string) => { const a = from.match(/(\d{4})-(\d{2})/), b = to.match(/(\d{4})-(\d{2})/); return a && b ? (+b[1] - +a[1]) * 12 + (+b[2] - +a[2]) : 0; };
 export const activeWars = (st: St) => st.war.wars.filter((w) => !w.ended);
 export const warsOf = (st: St, c: string) => activeWars(st).filter((w) => w.attackers.includes(c) || w.defenders.includes(c));
 export const atWar = (st: St, a: string, b: string) => activeWars(st).some((w) => (w.attackers.includes(a) && w.defenders.includes(b)) || (w.attackers.includes(b) && w.defenders.includes(a)));
@@ -140,9 +151,14 @@ export const hasLandFront = (sc: Scenario, st: St, x: string, y: string) => {
 };
 
 /** Area of `y`'s recognised territory held or annexed by others, km², and the share of its area. */
+/** A country's own land: its recognised regions, or for a new state, the regions it holds. */
+function homeRegions(sc: Scenario, st: St, y: string) {
+  const r = recognisedRegions(sc, y);
+  return r.length ? r : sc.regions.map((_, i) => i).filter((i) => ownerOf(sc, st, i) === y);
+}
 export function occupiedArea(sc: Scenario, st: St, y: string) {
   let a = 0, tot = 0;
-  for (const i of recognisedRegions(sc, y)) {
+  for (const i of homeRegions(sc, st, y)) {
     const ar = sc.regions[i].areaKm2, c = st.war.ctl[i], o = ownerOf(sc, st, i);
     tot += ar;
     if (o !== y) a += ar * (c && c.by === y ? 1 - c.share : 1);
@@ -153,7 +169,7 @@ export function occupiedArea(sc: Scenario, st: St, y: string) {
 /** Share of `y`'s people living in its land held by others (by region population shares). */
 export function occupiedPopShare(sc: Scenario, st: St, y: string) {
   let a = 0, tot = 0;
-  for (const i of recognisedRegions(sc, y)) {
+  for (const i of homeRegions(sc, st, y)) {
     const p = sc.regions[i].popShare || 0, c = st.war.ctl[i], o = ownerOf(sc, st, i);
     tot += p;
     if (o !== y) a += p * (c && c.by === y ? 1 - c.share : 1);
@@ -169,12 +185,19 @@ export function annexedArea(sc: Scenario, st: St, x: string) {
 }
 
 // ---- Declaring war and peace -----------------------------------------------------------------------
-export function declareWar(sc: Scenario, st: St, attacker: string, target: string): { war: War; joined: string[] } {
-  const existing = activeWars(st).find((w) => (w.attackers.includes(attacker) && w.defenders.includes(target)));
-  if (existing) return { war: existing, joined: [] };
-  const w: War = { id: st.war.nextId++, name: '', attackers: [attacker], defenders: [target], start: st.date, origin: 'game', casualties: {}, exhaustion: { [attacker]: 0, [target]: 0 } };
-  // Defensive commitments (MODEL): mutual-defence alliances and treaties bring in the target's allies.
+export function declareWar(sc: Scenario, st: St, attacker: string, target: string, opts: { limited?: number; civil?: string } = {}): { war: War; joined: string[] } {
+  const existing = activeWars(st).find((w) => (w.attackers.includes(attacker) && w.defenders.includes(target)) || (w.attackers.includes(target) && w.defenders.includes(attacker)));
+  if (existing) {
+    // A border war that escalates becomes a full war.
+    if (existing.limited && !opts.limited) { existing.limited = false; delete existing.until; existing.name = warName(sc, existing); }
+    else return { war: existing, joined: [] };
+  }
+  const w: War = existing || { id: st.war.nextId++, name: '', attackers: [attacker], defenders: [target], start: st.date, origin: 'game', casualties: {}, exhaustion: { [attacker]: 0, [target]: 0 } };
+  if (opts.limited) { w.limited = true; w.until = st.months + opts.limited; }
+  if (opts.civil) w.civil = opts.civil;
   const joined: string[] = [];
+  if (opts.limited || opts.civil) { w.name = warName(sc, w); st.war.wars.push(w); return { war: w, joined }; }
+  // Defensive commitments (MODEL): mutual-defence alliances and treaties bring in the target's allies.
   for (const o of sc.diplomacy.organisations.filter((x) => x.kind === 'defence' && ['NATO', 'CSTO', 'AES'].includes(x.id))) {
     const m = membersOf(st, o.id);
     if (m.includes(target) && !m.includes(attacker)) for (const a of m) if (a !== target && st.nations[a] && !w.defenders.includes(a)) { w.defenders.push(a); joined.push(a); }
@@ -186,7 +209,7 @@ export function declareWar(sc: Scenario, st: St, attacker: string, target: strin
   }
   for (const c of w.defenders) w.exhaustion[c] ??= 0;
   w.name = warName(sc, w);
-  st.war.wars.push(w);
+  if (!existing) st.war.wars.push(w);
   return { war: w, joined };
 }
 
@@ -202,14 +225,27 @@ export function peaceThreshold(w: War, c: string) {
   return Math.min(30 + theirs * 0.6, Math.max(70, 12 + theirs * 0.6));
 }
 /** Will `c` accept peace in war `w` now? Decided by war-weariness, not chance. */
-export function acceptsPeace(_sc: Scenario, _st: St, w: War, c: string) {
+export function acceptsPeace(sc: Scenario, st: St, w: War, c: string) {
+  // An attacker that holds what it went to war for settles on the current lines.
+  if (w.attackers.includes(c) && goalsMet(sc, st, w)) return true;
   return (w.exhaustion[c] || 0) >= peaceThreshold(w, c);
+}
+/** The attackers hold at least half of every province they claimed from the defenders (MODEL). */
+export function goalsMet(sc: Scenario, st: St, w: War) {
+  const goals = (st.war.claims || []).filter((c) => w.attackers.includes(c.by) && w.defenders.includes(ownerOf(sc, st, c.region)));
+  if (!goals.length) return false;
+  return goals.every((g) => { const c = st.war.ctl[g.region]; return c && w.attackers.includes(c.by) && c.share >= 0.5; });
+}
+/** War goals: the provinces the attackers claim from the defenders, and how much of them they hold. */
+export function warGoals(sc: Scenario, st: St, w: War) {
+  return (st.war.claims || []).filter((c) => w.attackers.includes(c.by) && w.defenders.includes(ownerOf(sc, st, c.region)))
+    .map((g) => { const c = st.war.ctl[g.region]; return { region: g.region, held: c && w.attackers.includes(c.by) ? c.share : 0 }; });
 }
 export function makePeace(sc: Scenario, st: St, w: War, outcome: string) {
   w.ended = st.date;
   w.outcome = outcome;
-  // MODEL: a ceasefire holds for at least three years between the parties.
-  for (const a of w.attackers) for (const d of w.defenders) st.war.truces[a < d ? `${a}|${d}` : `${d}|${a}`] = st.months + 36;
+  // MODEL: a ceasefire holds for at least three years between the parties (six months after a border war).
+  for (const a of w.attackers) for (const d of w.defenders) st.war.truces[a < d ? `${a}|${d}` : `${d}|${a}`] = st.months + (w.limited ? 6 : 36);
   settle(sc, st, w);
   pruneClaims(sc, st);
   // Countries that lost recognised land keep claiming it (MODEL: as Ukraine does).
@@ -344,7 +380,15 @@ export function stepWars(sc: Scenario, st: St): WarNews[] {
       const nx = st.nations[x], ny = st.nations[y];
       if (!nx || !ny) continue;
       const fx = fronts.get(x) || 1, fy = fronts.get(y) || 1;
-      if (hasLandFront(sc, st, x, y)) {
+      if (w.limited) {
+        // Border war (MODEL): artillery duels, strikes and raids; no ground changes hands. Losses
+        // run at about a twentieth of a full war's (Thailand–Cambodia 2025: dozens killed in days).
+        const ex = Math.min(nx.active, ny.active) / Math.max(fx, fy);
+        const qx = landPower(nx) + airNavalPower(nx) / 2, qy = landPower(ny) + airNavalPower(ny) / 2, r = qx / Math.max(1, qy);
+        hurt(w, nx, (CASUALTY_RATE * 0.05 * ex) / Math.max(0.5, Math.min(2, r)) / 1000);
+        hurt(w, ny, (CASUALTY_RATE * 0.05 * ex) * Math.max(0.5, Math.min(2, r)) / 1000);
+        warLevel[x] = (warLevel[x] || 0) - 0.05; warLevel[y] = (warLevel[y] || 0) - 0.1 * Math.min(2, r);
+      } else if (hasLandFront(sc, st, x, y)) {
         const px = landPower(nx) / fx * (1 - (w.exhaustion[x] || 0) / 250);
         const py = (landPower(ny) / fy) * 1.25 * (1 - (w.exhaustion[y] || 0) / 250);
         const r = px / Math.max(1, py);
@@ -358,7 +402,13 @@ export function stepWars(sc: Scenario, st: St): WarNews[] {
         const natPop = (st.nations[loser]?.population || 0) * 1e6;
         const cap = Math.max(800, 0.2 * recognisedRegions(sc, loser).reduce((a, i) => { const r = sc.regions[i]; return a + ((r.popShare * natPop) / Math.max(1, r.areaKm2) >= 1 ? r.areaKm2 : 0); }, 0));
         const area = Math.sign(r - 1) * Math.min(pace, cap, r >= 1 ? Infinity : 500 + 4000 * Math.pow(Math.max(0, rr - 2), 1.5));
-        moveFront(sc, st, x, y, area);
+        // An AI attacker that holds its war goals digs in rather than pushing on (MODEL).
+        const dug = area > 0 && x !== st.player && goalsMet(sc, st, w);
+        // A defender with nothing left to retake counter-attacks into the attacker's land (rebel-held
+        // regions in a civil war); an AI defender does so only in civil wars (MODEL).
+        const retake = area < 0 && countryRegions(sc, st, y).some((i) => st.war.ctl[i]?.by === x);
+        if (area < 0 && !retake && (w.civil || y === st.player)) moveFront(sc, st, y, x, -area);
+        else moveFront(sc, st, x, y, dug ? 0 : area);
         // Casualties (MODEL, Lanchester-style): each side's losses come from the firepower facing
         // it. Troops engaged: a side commits at most three times what the other can field; the
         // firepower of each soldier follows its army's equipment (land power per soldier). Nobody
@@ -392,7 +442,9 @@ export function stepWars(sc: Scenario, st: St): WarNews[] {
       const n = st.nations[c];
       if (!n) continue;
       const occ = occupiedArea(sc, st, c).share;
-      w.exhaustion[c] = Math.min(100, (w.exhaustion[c] || 0) + 0.8 + occ * 4 + ((w.casualties[c] || 0) / Math.max(1, n.population * 1000)) * 0.5);
+      // A war that drags on past two years wears both sides down faster (stalemate).
+      const months = monthsSince(w.start, st.date);
+      w.exhaustion[c] = Math.min(100, (w.exhaustion[c] || 0) + (w.limited ? 0.5 : 0.8 + (months > 24 ? 0.7 : 0)) + occ * 4 + ((w.casualties[c] || 0) / Math.max(1, n.population * 1000)) * 0.5);
       n.stability -= 0.15;
     }
   }
@@ -409,6 +461,7 @@ export function stepWars(sc: Scenario, st: St): WarNews[] {
   // shrunk below a tenth of its pre-war size while exhausted, gives up; the war ends on the
   // current lines (remote territories such as Greenland stay with it).
   for (const w of activeWars(st)) {
+    if (w.limited) continue; // a border war never ends in capitulation
     for (const side of [w.attackers, w.defenders]) {
       const out = side.filter((c) => st.nations[c]);
       if (!out.length) continue;
@@ -424,9 +477,20 @@ export function stepWars(sc: Scenario, st: St): WarNews[] {
       break;
     }
   }
-  // Peace between AI countries when one side is worn out (the player decides for themselves).
+  // Border wars end when their time is up (unless they escalated), for the player too.
+  for (const w of activeWars(st)) {
+    if (!w.limited || (w.until ?? 0) > st.months) continue;
+    makePeace(sc, st, w, 'The border war ended; both sides pulled back.');
+    news.push({ text: `The ${w.name} ends: both sides pull back from the border.`, involves: [...w.attackers, ...w.defenders] });
+  }
+  // Peace between AI countries when one side is worn out, or the attackers hold their war goals (the player decides for themselves).
   for (const w of activeWars(st)) {
     if ([...w.attackers, ...w.defenders].includes(st.player)) continue;
+    if (!w.limited && goalsMet(sc, st, w) && Math.max(...w.defenders.map((c) => w.exhaustion[c] || 0)) >= 25) {
+      const moved = makePeace(sc, st, w, `${w.attackers.map((c) => sc.countries[c]?.name || c).join(' and ')} secured ${w.attackers.length > 1 ? 'their' : 'its'} war goals; peace on the current lines.`);
+      news.push({ text: `Peace in the ${w.name}: ${w.attackers.map((c) => sc.countries[c]?.name || c).join(' and ')} ${w.attackers.length > 1 ? 'hold' : 'holds'} the provinces ${w.attackers.length > 1 ? 'they' : 'it'} claimed.${moved ? ' ' + moved : ''}`, involves: [...w.attackers, ...w.defenders] });
+      continue;
+    }
     const ax = Math.max(...w.attackers.map((c) => w.exhaustion[c] || 0)), dx = Math.max(...w.defenders.map((c) => w.exhaustion[c] || 0));
     if (ax > 80 || dx > 80) {
       const moved = makePeace(sc, st, w, ax > dx ? 'The attackers gave up; front lines froze.' : 'Ceasefire on the current front lines.');

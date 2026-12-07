@@ -1,4 +1,5 @@
-// Builds the globe geometry from Natural Earth 1:50m admin-0 map units.
+// Builds the globe geometry from Natural Earth 1:10m admin-0 map units, simplified with mapshaper
+// (shared borders kept identical) so coastlines follow the satellite imagery closely.
 //
 // Output:
 //   public/data/globe.bin   binary buffers (see layout below)
@@ -13,23 +14,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import earcut, { flatten } from 'earcut';
 import pc from 'polygon-clipping';
+import { execFileSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const CACHE = path.join(ROOT, '.cache');
 const OUT = path.join(ROOT, 'public', 'data');
-const SRC_URL = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson';
+const NE = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/';
 const CELL = 2.5;
+/** Share of the 1:10m points kept (Visvalingam, topology kept). */
+const KEEP = '30%';
 
 fs.mkdirSync(CACHE, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
-const srcFile = path.join(CACHE, 'ne50.geojson');
-if (!fs.existsSync(srcFile)) {
-  console.log('Downloading Natural Earth 50m countries…');
-  const r = await fetch(SRC_URL);
-  if (!r.ok) throw new Error('Download failed: ' + r.status);
-  fs.writeFileSync(srcFile, Buffer.from(await r.arrayBuffer()));
+async function cached(name) {
+  const f = path.join(CACHE, name);
+  if (!fs.existsSync(f)) {
+    console.log('Downloading ' + name + '…');
+    const r = await fetch(NE + name);
+    if (!r.ok) throw new Error('Download failed: ' + r.status);
+    fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
+  }
+  return JSON.parse(fs.readFileSync(f, 'utf8')).features;
 }
-const features = JSON.parse(fs.readFileSync(srcFile, 'utf8')).features;
+const raw = await cached('ne_10m_admin_0_countries.geojson');
 
 // ---- Recognised borders ------------------------------------------------------------------------
 // Natural Earth's default layer draws some areas with the country that holds them. The game's
@@ -40,22 +47,24 @@ const RECOGNISED = [
   { area: 'Golan Heights', from: 'ISR', to: 'SYR' },
 ];
 {
-  const disputedFile = path.join(CACHE, 'ne50_disputed.geojson');
-  if (!fs.existsSync(disputedFile)) {
-    const r = await fetch('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_breakaway_disputed_areas.geojson');
-    fs.writeFileSync(disputedFile, Buffer.from(await r.arrayBuffer()));
-  }
-  const disputed = JSON.parse(fs.readFileSync(disputedFile, 'utf8')).features;
+  const disputed = await cached('ne_10m_admin_0_disputed_areas.geojson');
   const asMulti = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates);
   for (const t of RECOGNISED) {
     const area = disputed.find((f) => f.properties.BRK_NAME === t.area);
-    const from = features.find((f) => f.properties.ADM0_A3 === t.from);
-    const to = features.find((f) => f.properties.ADM0_A3 === t.to);
+    const from = raw.find((f) => f.properties.ADM0_A3 === t.from);
+    const to = raw.find((f) => f.properties.ADM0_A3 === t.to);
     if (!area || !from || !to) throw new Error('Recognised-border fix failed for ' + t.area);
     from.geometry = { type: 'MultiPolygon', coordinates: pc.difference(asMulti(from.geometry), asMulti(area.geometry)) };
     to.geometry = { type: 'MultiPolygon', coordinates: pc.union(asMulti(to.geometry), asMulti(area.geometry)) };
   }
 }
+// Tiny map units of the 1:10m layer that are disputed reefs, banks or unclaimed land with no
+// government in the game: left undrawn.
+const SKIP = new Set(['PGA', 'SCR', 'BJN', 'SER', 'SPI', 'BRT']);
+const fixedFile = path.join(CACHE, 'ne10-fixed.geojson'), simpleFile = path.join(CACHE, 'ne10-simplified.geojson');
+fs.writeFileSync(fixedFile, JSON.stringify({ type: 'FeatureCollection', features: raw.filter((f) => !SKIP.has(f.properties.ADM0_A3)) }));
+execFileSync('npx', ['mapshaper', fixedFile, '-filter-fields', 'ADM0_A3,SOV_A3,ISO_A3_EH,NAME,NAME_LONG,TYPE,ADMIN,SOVEREIGNT,WIKIDATAID', '-simplify', KEEP, 'keep-shapes', '-o', simpleFile, 'format=geojson', 'precision=0.0001'], { stdio: 'inherit' });
+const features = JSON.parse(fs.readFileSync(simpleFile, 'utf8')).features.filter((f) => f.geometry);
 
 // ---- Which country each map unit belongs to -------------------------------------------
 // Natural Earth groups units by sovereign (SOV_A3). We key countries by ISO 3166 alpha-3
@@ -72,6 +81,9 @@ const UNIT_OVERRIDES = {
   SAH: { country: 'ESH', status: 'disputed' },
   KAS: { country: 'KAS', status: 'disputed' },
   ATA: { country: 'ATA', status: 'antarctica' },
+  // 1:10m only: Brazilian Island (claimed by Uruguay, administered by Brazil); the UN buffer zone in Cyprus.
+  BRI: { country: 'BRA', status: 'territory' },
+  CNM: { country: 'CYP', status: 'territory' },
 };
 const valid = (c) => c && c !== '-99';
 

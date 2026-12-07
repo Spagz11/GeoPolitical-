@@ -22,9 +22,17 @@ if (!fs.existsSync(simplified)) {
     const r = await fetch('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces.geojson');
     fs.writeFileSync(src, Buffer.from(await r.arrayBuffer()));
   }
-  execFileSync('npx', ['mapshaper', src, '-filter-fields', 'adm1_code,name,adm0_a3,iso_a2,type_en', '-simplify', '4%', 'keep-shapes', '-o', simplified, 'format=geojson', 'precision=0.001'], { stdio: 'inherit' });
+  execFileSync('npx', ['mapshaper', src, '-filter-fields', 'adm1_code,name,adm0_a3,iso_a2,type_en', '-simplify', '10%', 'keep-shapes', '-o', simplified, 'format=geojson', 'precision=0.001'], { stdio: 'inherit' });
 }
 const features = JSON.parse(fs.readFileSync(simplified, 'utf8')).features.filter((f) => f.geometry);
+// Saved games refer to regions by index: regions already in the published regions.json keep their
+// place, new ones are added at the end.
+{
+  const prev = path.join(OUT, 'regions.json');
+  const rank = new Map(fs.existsSync(prev) ? JSON.parse(fs.readFileSync(prev, 'utf8')).map((r, i) => [r.id, i]) : []);
+  const key = (f) => rank.get(f.properties.adm1_code) ?? 1e9;
+  features.sort((a, b) => key(a) - key(b)); // stable: new regions keep source order
+}
 const units = JSON.parse(fs.readFileSync(path.join(OUT, 'units.json'), 'utf8'));
 const unitCountry = new Map(units.filter((u) => u.status !== 'control').map((u) => [u.id, u.country]));
 // Recognised borders (as in build-geometry.mjs): regions Natural Earth files under the holder.

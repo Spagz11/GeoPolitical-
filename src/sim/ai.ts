@@ -10,7 +10,7 @@
 import type { Scenario } from '../data';
 import { relation, membersOf, agreementsBetween, tradeBloc, shiftRelation, type DiploState } from './diplomacy';
 import { flowKey, sanctioned, deficitPct, debtPct, type GameState } from './model';
-import { declareWar, warsOf, landPower, airNavalPower, makePeace, acceptsPeace, peaceThreshold, ownerOf, stakeClaims, claimsBy, type WarState } from './war';
+import { declareWar, warsOf, activeWars, landPower, airNavalPower, makePeace, acceptsPeace, peaceThreshold, ownerOf, stakeClaims, claimsBy, type WarState } from './war';
 
 type St = GameState & { diplo: DiploState; war: WarState };
 export interface AiNews { text: string; tone?: 'good' | 'bad'; involves: string[]; major: boolean }
@@ -22,6 +22,7 @@ const SCHEDULED = [
   { date: '2027-04-08', org: 'CIS', leave: 'MDA', text: "Moldova's withdrawal from the Commonwealth of Independent States takes effect." },
 ];
 
+const monthsAgo = (from: string, to: string) => { const [y1, m1] = from.split('-').map(Number), [y2, m2] = to.split('-').map(Number); return (y2 - y1) * 12 + (m2 - m1); };
 const pair = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const big = (st: St, c: string) => (st.nations[c]?.gdp || 0) > 400;
 const name = (sc: Scenario, c: string) => sc.countries[c]?.name || c;
@@ -165,6 +166,9 @@ export function tensionDrivers(sc: Scenario, st: St, a: string, b: string): { de
   const h = sc.diplomacy.hostilities.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
   if (h && h.level === 'hostile') { grievance += 0.4; parts.push({ text: `Hostility on 1 Oct 2026: ${h.note}`, v: 0.4 }); }
   if (grievance && na.stability < 30) { grievance += 0.3; parts.push({ text: 'Unrest at home (a war could rally support)', v: 0.3 }); }
+  // A neighbour in turmoil invites intervention (MODEL): civil war, collapse or a strong insurgency.
+  const insB = (st as unknown as { reg?: { ins?: Record<string, { level: number }> } }).reg?.ins?.[b]?.level || 0;
+  if (grievance && (nb.stability < 25 || insB >= 50 || activeWars(st).some((w) => w.civil === b))) { grievance += 0.5; parts.push({ text: `${sc.countries[b]?.name || b} is in turmoil`, v: 0.5 }); }
   const land = sc.countries[a]?.neighbors.includes(b);
   const pa = land ? landPower(na) : (landPower(na) + airNavalPower(na)) / 2, pb = land ? landPower(nb) : (landPower(nb) + airNavalPower(nb)) / 2;
   const ratio = pa / Math.max(1, pb);
@@ -176,6 +180,9 @@ export function tensionDrivers(sc: Scenario, st: St, a: string, b: string): { de
   if (sc.military.nuclear[b]) note('Target has nuclear weapons', sc.military.nuclear[a] ? 0.5 : 0.2);
   else if (shielded(sc, st, b, a)) note('Target protected by an alliance', 0.3);
   else if (sc.diplomacy.treaties.some((t) => t.weight >= 10 && (t.a === b || t.b === b) && sc.military.nuclear[t.a === b ? t.b : t.a] && (t.a === b ? t.b : t.a) !== a)) note('Target backed by a nuclear power', 0.5);
+  // A country that fought a full war in the last five years has little appetite for another (MODEL).
+  const recent = st.war.wars.some((w) => w.ended && !w.limited && (w.attackers.includes(a) || w.defenders.includes(a)) && monthsAgo(w.ended, st.date) < 60);
+  if (recent) note('War-weary after its last war', 0.35);
   const d = DETERRENT[b];
   if (d && !membersOf(st, d.by).includes(a)) note(d.text, d.f);
   const truce = st.war.truces[pair(a, b)] > st.months;
@@ -197,22 +204,42 @@ function tensionMonth(sc: Scenario, st: St): AiNews[] {
       if (b === a || !st.nations[b]) continue;
       if (!sc.regions.some((_, i) => ownerOf(sc, st, i) === b)) continue; // no territory left
       const k = tensionKey(a, b), before = T[k] || 0;
-      if (warsOf(st, a).length) { if (before) T[k] = Math.max(0, before - 0.5); continue; } // busy fighting
+      // Busy fighting elsewhere (a border war with b itself can still escalate).
+      if (warsOf(st, a).some((w) => !(w.limited && (w.attackers.includes(b) || w.defenders.includes(b))))) { if (before) T[k] = Math.max(0, before - 0.5); continue; }
       const { delta, ratio } = tensionDrivers(sc, st, a, b);
       const t = Math.max(0, Math.min(100, before + delta));
       if (t < 0.5) { delete T[k]; continue; }
       T[k] = Math.round(t * 10) / 10;
-      const big = (st.nations[a].gdp > 300 || st.nations[b].gdp > 300 || b === me);
+      const rebelPair = !!(st as unknown as { reg?: { rebels?: Record<string, { gov: string }> } }).reg?.rebels?.[b] || !!(st as unknown as { reg?: { rebels?: Record<string, { gov: string }> } }).reg?.rebels?.[a];
+      const big = !rebelPair && (st.nations[a].gdp > 300 || st.nations[b].gdp > 300 || b === me);
       if (before < 50 && t >= 50) news.push({ text: `Tension rises between ${name(sc, a)} and ${name(sc, b)}.`, tone: 'bad', involves: [a, b], major: big });
       if (before < 75 && t >= 75) {
         shiftRelation(st, a, b, -5);
-        news.push({ text: `Border clashes between ${name(sc, a)} and ${name(sc, b)}.${b === me ? ' War is close.' : ''}`, tone: 'bad', involves: [a, b], major: true });
+        // Neighbours (or claimants) clash in a short border war: strikes and shelling, no advance (MODEL: two months).
+        const truce = st.war.truces[pair(a, b)] > st.months;
+        if (!truce && (sc.countries[a]?.neighbors.includes(b) || claimsBy(sc, st, a, b).length) && !warsOf(st, b).length) {
+          const reb = (st as unknown as { reg?: { rebels?: Record<string, { gov: string }> } }).reg?.rebels?.[b];
+          const { war } = declareWar(sc, st, a, b, { limited: 2, ...(reb?.gov === a ? { civil: a } : {}) });
+          news.push({ text: `Border war: ${name(sc, a)} and ${name(sc, b)} exchange strikes and artillery fire along the border.${b === me ? ' You can answer in the Military tab.' : ''}`, tone: 'bad', involves: [...war.attackers, ...war.defenders], major: !rebelPair });
+        } else news.push({ text: `Border clashes between ${name(sc, a)} and ${name(sc, b)}.${b === me ? ' War is close.' : ''}`, tone: 'bad', involves: [a, b], major: true });
       }
       if (t >= 100) {
+        // Nuclear powers do not risk a full war with each other (MODEL): it stays a border war.
+        if (sc.military.nuclear[a] && sc.military.nuclear[b]) {
+          if (!warsOf(st, a).length && !(st.war.truces[pair(a, b)] > st.months)) {
+            const { war } = declareWar(sc, st, a, b, { limited: 2 });
+            news.push({ text: `Border war: ${name(sc, a)} and ${name(sc, b)} trade strikes; both hold back from all-out war under the nuclear shadow.`, tone: 'bad', involves: [...war.attackers, ...war.defenders], major: true });
+          }
+          T[k] = 70;
+          continue;
+        }
         if (ratio < 1.2 || st.nations[a].stability < 25) { if (before < 100) news.push({ text: `Standoff between ${name(sc, a)} and ${name(sc, b)}: neither side backs down.`, tone: 'bad', involves: [a, b], major: big }); continue; }
         if (!claimsBy(sc, st, a, b).length) { const border = borderRegions(sc, st, a, b).slice(0, 3); if (border.length) stakeClaims(sc, st, a, border); }
         const goals = claimsBy(sc, st, a, b).map((x) => sc.regions[x.region].name);
-        const { war, joined } = declareWar(sc, st, a, b);
+        // A government going back to war with its own rebels: the civil war resumes.
+        const reb = (st as unknown as { reg?: { rebels?: Record<string, { gov: string; war: number; done?: boolean }> } }).reg?.rebels?.[b];
+        const { war, joined } = declareWar(sc, st, a, b, reb && reb.gov === a ? { civil: a } : {});
+        if (reb && reb.gov === a) { reb.war = war.id; reb.done = false; }
         T[k] = 40;
         news.push({ text: `${name(sc, a)} attacks ${name(sc, b)}${goals.length ? `, claiming ${goals.slice(0, 3).join(', ')}${goals.length > 3 ? ` and ${goals.length - 3} more` : ''}` : ''}.${joined.length ? ` ${joined.map((j) => name(sc, j)).join(', ')} join the war in its defence.` : ''}`, tone: 'bad', involves: [...war.attackers, ...war.defenders], major: true });
       }

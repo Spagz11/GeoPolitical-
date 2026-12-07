@@ -11,7 +11,7 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 
 ## What is in this first version
 
-- 3D globe with Sentinel-2 satellite imagery (10 m per pixel, loaded tile by tile as you zoom) and Natural Earth 1:50m borders: drag to turn, pinch or scroll to zoom, double-tap to zoom in, tap a country or area to select it.
+- 3D globe with Sentinel-2 satellite imagery (10 m per pixel, loaded tile by tile as you zoom) and Natural Earth 1:10m borders: drag to turn, pinch or scroll to zoom, double-tap to zoom in, tap a country or area to select it.
 - Who controls what on 1 Oct 2026: Russian-occupied Ukraine and the contested front line, breakaway regions, Israeli-held Golan, Moroccan-administered Western Sahara, and RSF-held and contested states of Sudan — hatched on the map with front lines, and listed on each country with area and source.
 - The 48 active armed conflicts on 1 Oct 2026, tiered by deaths, on each country card and in the World tab, plus a sourced briefing on the situation at the start (Iran war and Hormuz, Ukraine, Gaza, Sudan, Venezuela).
 - Map modes: satellite (with control areas), conflicts, GDP per person, growth, debt, defence spending, approval.
@@ -38,9 +38,9 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 | Data | Source | Notes |
 |---|---|---|
 | Satellite imagery | [Sentinel-2 cloudless 2025](https://s2maps.eu) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025) | CC BY-NC-SA 4.0: fine for this free game. For commercial use, switch `IMAGERY` in `src/tiles.ts` to the 2016 layer (CC BY 4.0) or license from EOX. |
-| Borders | [Natural Earth](https://www.naturalearthdata.com) 1:50m admin-0 | Public domain. Drawn as internationally recognised borders: Crimea is moved back to Ukraine and the Golan Heights to Syria; who actually holds them is shown by the control layer. |
+| Borders | [Natural Earth](https://www.naturalearthdata.com) 1:10m admin-0 (simplified with mapshaper, topology kept) | Public domain. Matches the satellite coastlines to within a few hundred metres. Drawn as internationally recognised borders: Crimea is moved back to Ukraine and the Golan Heights to Syria; who actually holds them is shown by the control layer. |
 | Control areas, Ukraine | [DeepStateMap.Live](https://deepstatemap.live), snapshot of 30 Sep 2026 | Occupied and grey-zone layers only. |
-| Breakaway and administered areas | Natural Earth 1:50m breakaway & disputed areas | Abkhazia, South Ossetia, Transnistria, Golan Heights, Western Sahara. |
+| Breakaway and administered areas | Natural Earth 1:10m breakaway & disputed areas | Abkhazia, South Ossetia, Transnistria, Golan Heights, Western Sahara. |
 | Control areas, Sudan | News reports, Sept–Oct 2026 (see `data-overrides/control-2026-10.json`) | State level only. |
 | Active conflicts | Wikipedia "List of ongoing armed conflicts", revision of 29 Sep 2026 | Figures there are cited to ACLED and UCDP. |
 | Tax rates (corporate, top income, VAT) | Wikipedia "List of countries by tax rates", revision of 2 Sep 2026 | Corrections in `data-overrides/economy-2026-10.json` (e.g. Ukraine VAT 20%, PwC). |
@@ -53,6 +53,7 @@ its source. Built as a web app that runs on phones (add it to the home screen) a
 | UN General Assembly voting | Bailey, Strezhnev & Voeten ideal points, Harvard Dataverse doi:10.7910/DVN/LEJUQZ (July 2026 release, 2025 session) | |
 | Treaties, hostilities, missing diplomatic relations, Russia's "unfriendly countries" list | Checked by hand with sources in `data-overrides/diplomacy-2026-10.json` | |
 | Oil price, US tariffs, sanctions | News and official sources, see `data-overrides/trade-2026-10.json` | Brent $102.59 (29 Sep 2026); US effective tariff 11% (Yale Budget Lab); sanctions on Russia, Belarus, Iran, North Korea, Cuba, Venezuela (partly eased). |
+| Political stability | World Bank Worldwide Governance Indicators, political stability estimate (GOV_WGI_PV.EST), 2024, via `scripts/fetch-stability.mjs` | Sets each country's starting stability and insurgency risk; later changes are the game model. |
 | GDP, growth, inflation, unemployment, debt, deficits, population | IMF World Economic Outlook, October 2026 (DataMapper API) | 2026 values; 2027 projections guide the trend. |
 | Government revenue and spending | IMF Fiscal Monitor; interest from IMF Public Finances in Modern History | |
 | Military spending | [SIPRI Military Expenditure Database](https://www.sipri.org/databases/milex) 1949–2025 (v1.2) | 2025 values. |

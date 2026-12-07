@@ -188,6 +188,8 @@ export interface Scenario {
   regionSources: RegionSources;
   movements: Movement[];
   disputes: Dispute[];
+  /** World Bank WGI political stability estimate (about −2.5 to +2.5) by country. */
+  stability: { source: string; sourceUrl: string; year: number; values: Record<string, number> };
 }
 
 const base = import.meta.env.BASE_URL;
@@ -205,8 +207,8 @@ async function loadBin(name: string): Promise<ArrayBuffer> {
 
 export async function loadScenario(onProgress?: (p: number) => void): Promise<Scenario> {
   let done = 0;
-  const tick = () => onProgress?.(++done / 16);
-  const [countriesJson, units, bin, conflicts, situation, economy, trade, diplomacy, military, regions, regionBin, politics, agreements, regionSources, movements, disputes] = await Promise.all([
+  const tick = () => onProgress?.(++done / 17);
+  const [countriesJson, units, bin, conflicts, situation, economy, trade, diplomacy, military, regions, regionBin, politics, agreements, regionSources, movements, disputes, stability] = await Promise.all([
     fetch(base + 'data/countries.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/units.json').then((r) => r.json()).finally(tick),
     loadBin('data/globe.bin').finally(tick),
@@ -223,6 +225,7 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     fetch(base + 'data/region-sources.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/movements.json').then((r) => r.json()).finally(tick),
     fetch(base + 'data/disputes.json').then((r) => r.json()).finally(tick),
+    fetch(base + 'data/stability.json').then((r) => r.json()).finally(tick),
   ]);
   return {
     start: countriesJson.scenario.start,
@@ -244,6 +247,7 @@ export async function loadScenario(onProgress?: (p: number) => void): Promise<Sc
     regionSources,
     movements: movements.movements,
     disputes: disputes.disputes,
+    stability,
   };
 }
 

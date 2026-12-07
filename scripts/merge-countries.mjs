@@ -110,7 +110,7 @@ for (const c of Object.values(countries)) if (c.flag && !fs.existsSync(path.join
 
 fs.writeFileSync(path.join(ROOT, 'public/data/countries.json'), JSON.stringify({
   scenario: { start: '2026-10-01', name: 'October 2026' },
-  sources: { ...sources, wikidata: 'Wikidata (leaders, government, capital, currency, flag), query run at build time', checked: 'Leaders checked by hand against news reports — see data-overrides/leaders-2026-10.json', naturalearth: 'Natural Earth 1:50m admin-0 map units (public domain)' },
+  sources: { ...sources, wikidata: 'Wikidata (leaders, government, capital, currency, flag), query run at build time', checked: 'Leaders checked by hand against news reports — see data-overrides/leaders-2026-10.json', naturalearth: 'Natural Earth 1:10m admin-0 map units, simplified with mapshaper (public domain)' },
   countries,
 }));
 const all = Object.values(countries);

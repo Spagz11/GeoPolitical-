@@ -5,16 +5,17 @@ import {
   BUDGET_KEYS, BUDGET_LABEL, TAX_KEYS, TAX_LABEL, RATINGS, newGame, stepMonth, recordHistory, playerReport, spendingPct, interestPct, deficitPct, debtPct,
   revenuePct, gdpPerCapita, defenseBn, personnelBn, militaryPower, worldGrowth, rating, marketYield, netOilBn,
   exportsTo, tradeTotals, sanctioned, touchAllPartners,
-  type GameState, type Nation, type BudgetKey, type TaxKey,
+  type GameState, type Nation, type BudgetKey, type TaxKey, startStability,
 } from './sim/model';
 import {
   initDiplomacy, diplomacyMonth, relationParts, relation, relationLabel, doAction, cooldownLeft, aidAmount, assessDeal, assessJoin, orgThe, type Assessment,
   answerOffer, tariffReaction, membersOf, orgsOf, JOINABLE, shiftRelation, allyCountries, type DiploAction,
 } from './sim/diplomacy';
-import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, annexedArea, ownerOf, regionValue, seedDisputes, settle, settlementText, peaceThreshold, stakeClaims, renounceClaims, claimsBy, claimsOn, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
+import { initWars, stepWars, declareWar, activeWars, atWar, occupiedArea, annexedArea, ownerOf, regionValue, seedDisputes, settle, settlementText, peaceThreshold, warGoals, stakeClaims, renounceClaims, claimsBy, claimsOn, landPower, airNavalPower, aggressionReaction, type War } from './sim/war';
 import { aiMonth, answerPeace, tensionKey, tensionDrivers } from './sim/ai';
+import { initInsurgencies, insurgencyMonth, insurgencies, insurgencyDrivers, insurgencyAction } from './sim/internal';
 import { initRegions, regionsMonth, regionAction, movementOf, movementRegions, movementById, movementBase, yesShare, investCost, isBreakaway, breakawayId, registerStates, statesOf, toggleRecognition, type RegionAction } from './sim/regions';
-import { check, apply, parseLocal, buildPrompt, claudeTools, readReply, parsePasted, type Checked } from './sim/director';
+import { check, apply, parseLocal, localHint, buildPrompt, claudeTools, readReply, parsePasted, type Checked } from './sim/director';
 import { initPolitics, politicsMonth, callSnapElection, govSeats, competitive, type Party } from './sim/politics';
 import { initUnsc, unscMonth, bindUnsc, councilMembers, presidency, isPermanent, tableDraft, memberVote, type Vote, type DraftKind } from './sim/unsc';
 import { FORCE_KEYS, type ForceKey } from './data';
@@ -168,7 +169,7 @@ function countryStyle(code: string): [string, number] {
     return ['#000000', 0];
   }
   if (mapMode === 'conflict') {
-    const t = worstTier.get(code);
+    const t = liveMap() ? liveTier(code) : worstTier.get(code);
     if (t) return [tierColor(t), code === globe.selected ? 0.72 : 0.5];
     return code === globe.selected ? ['#ffffff', 0.22] : ['#000000', 0];
   }
@@ -181,6 +182,21 @@ function countryStyle(code: string): [string, number] {
   const c = dataColor(code);
   return c ? [c, code === globe.selected ? 0.9 : 0.72] : [css('--nodata'), 0.45];
 }
+/** After the start (or once events changed the world), the conflict map shows the game's own fighting. */
+const liveMap = () => !!st && (st.date !== sc.start || !!st.directorLog?.length);
+/** The worst fighting in a country now, on the same scale as the 1 Oct 2026 conflict tiers (game). */
+function liveTier(code: string): "major" | "minor" | "conflict" | "skirmish" | undefined {
+  if (!st) return undefined;
+  const ws = activeWars(st).filter((w) => w.attackers.includes(code) || w.defenders.includes(code));
+  if (ws.some((w) => !w.limited && (w.civil || hasFighting(w, code)))) return 'major';
+  const lvl = insurgencies(st)[code]?.level || 0;
+  if (lvl >= 55) return 'minor';
+  if (ws.length || lvl >= 35) return 'conflict';
+  if (lvl >= 15) return 'skirmish';
+  return undefined;
+}
+/** A full war that touches the country's own land or that it fights across a border. */
+function hasFighting(w: War, code: string) { return w.attackers.includes(code) || w.defenders.includes(code); }
 function recolor() { globe.paint(unitStyle); globe.paintTerritory(countryStyle); }
 /** Control areas of 1 Oct 2026 that a peace settlement has since replaced (unit indexes). */
 let settledControl = new Set<number>();
@@ -190,6 +206,8 @@ function syncTerritory() {
   if (!st) return;
   // Labels for states created in the game, at their capital region.
   for (const ns of Object.values(statesOf(st))) if (ns.country.capitalLonLat) globe.setLabel(ns.code, ns.country.capitalLonLat[0], ns.country.capitalLonLat[1], ns.country.areaKm2);
+  for (const c of Object.keys((st.reg as { absorbed?: Record<string, string> }).absorbed || {})) globe.removeLabel(c);
+  for (const [rc, r] of Object.entries(st.reg.rebels || {})) if (r.done && !st.nations[rc]) globe.removeLabel(rc);
   const owner = st.war.owner || {};
   const settledWars = st.war.wars.filter((w) => w.ended && w.ceded);
   const hidden: number[] = [];
@@ -235,7 +253,9 @@ function renderModes() {
       ${sw(css('--accent'), `${n} members on 1 Oct 2026`)}${Object.keys(sc.diplomacy.suspended[blocId] || {}).length ? sw(css('--warn'), 'Suspended or frozen') : ''}<div class="lnote">${esc(o.note)}</div>`;
     $('blocpick').addEventListener('change', (e) => { blocId = (e.target as HTMLSelectElement).value; recolor(); renderModes(); });
   } else if (mapMode === 'conflict') {
-    lg.innerHTML = `<b>Fighting on 1 Oct 2026</b>${TIER_ORDER.map((t) => sw(tierColor(t), `${TIER_LABEL[t]} (${sc.conflicts.tiers[t]})`)).join('')}`;
+    lg.innerHTML = liveMap()
+      ? `<b>Fighting now (game)</b>${sw(tierColor('major'), 'War or civil war')}${sw(tierColor('minor'), 'Severe insurgency')}${sw(tierColor('conflict'), 'Border war or serious insurgency')}${sw(tierColor('skirmish'), 'Low-level insurgency')}`
+      : `<b>Fighting on 1 Oct 2026</b>${TIER_ORDER.map((t) => sw(tierColor(t), `${TIER_LABEL[t]} (${sc.conflicts.tiers[t]})`)).join('')}`;
   } else if (m.legend) {
     const grad = mapMode === 'growth' ? `linear-gradient(90deg, ${css('--bad')}, ${css('--ramp-lo')} 33%, ${css('--good')})`
       : mapMode === 'debt' ? `linear-gradient(90deg, ${css('--ramp-lo')}, ${css('--bad')})`
@@ -353,7 +373,8 @@ function politicsView(code: string): string {
   const changedSeats = p.lastLeg && leg && p.lastLeg !== leg.lastElection;
   return `<div class="head">${flagImg(c)}<div><h2>${esc(c.name)}</h2><p class="gov">${esc(SYSTEM_LABEL[p.system])} ${reg}</p></div></div>
     ${p.regimeScore !== null || p.regime ? `<p class="src">Regime type: <a href="${esc(P.sources.regimeUrl)}" target="_blank" rel="noopener">${esc(P.sources.regime)}</a>${p.regimeScore !== null ? ` · score ${p.regimeScore.toFixed(2)} of 10` : ''}${p.junta ? ' · military rule since a coup (game)' : ''}</p>` : ''}
-    <div><h3>Leaders now</h3><div class="leaders2">${leaderRow(c.headOfStateOffice || 'Head of state', p.state)}${p.head.name !== p.state.name ? leaderRow(c.headOfGovernmentOffice || 'Head of government', p.head) : ''}</div>
+    ${p.form ? `<p class="note">Form of government: <b>${esc(p.form)}</b>${p.officialName ? ` · ${esc(p.officialName)}` : ''} (changed in the game)</p>` : ''}
+    <div><h3>Leaders now</h3><div class="leaders2">${leaderRow(p.stateTitle || c.headOfStateOffice || 'Head of state', p.state)}${p.head.name !== p.state.name ? leaderRow(c.headOfGovernmentOffice || 'Head of government', p.head) : ''}</div>
       <p class="src">Leaders on 1 Oct 2026 checked against news reports and Wikidata; changes after that are the game's results.</p></div>
     ${p.parties.length ? `<div><h3>${esc(leg?.name || 'Parliament')}${changedSeats ? ' (after game election)' : ''}</h3>
       ${hemicycle(p.parties, p.seats)}
@@ -390,14 +411,16 @@ function countryView(code: string): string {
   const leader = (office: string | null, l: Country['headOfState'], fallback: string) => l
     ? `<div class="leader"><span>${esc(office || fallback)}</span><b>${esc(l.name)}${l.since ? `<br><span>since ${fmtDate(l.since)}</span>` : ''}</b></div>` : '';
   const sameLeader = c.headOfState && c.headOfGovernment && c.headOfState.name === c.headOfGovernment.name;
-  const gov = c.government.slice(0, 2).join(', ');
+  const pf = st?.pol[code];
+  const gov = pf?.form ? pf.form : c.government.slice(0, 2).join(', ');
   const govLine = gov ? gov[0].toUpperCase() + gov.slice(1) : '';
+  const official = pf?.officialName || c.officialName;
   let h = `<div class="head">${flagImg(c)}<div style="min-width:0"><h2>${esc(c.name)}</h2>
-    <p class="gov">${you}${status}${esc(govLine)}</p>${c.officialName && c.officialName !== c.name ? `<p>${esc(c.officialName)}</p>` : ''}</div></div>`;
+    <p class="gov">${you}${status}${esc(govLine)}${pf?.form ? ' <small class="tag">game</small>' : ''}</p>${official && official !== c.name ? `<p>${esc(official)}</p>` : ''}</div></div>`;
   h += relationsBlock(code);
   const memb = st ? orgsOf(st, code) : sc.diplomacy.organisations.filter((o) => o.members.includes(code)).map((o) => o.id);
   if (memb.length) h += `<div><h3>Member of</h3><div class="chips">${memb.map((id) => `<button data-mode="bloc" data-org="${id}">${esc(sc.diplomacy.organisations.find((o) => o.id === id)?.name || id)}</button>`).join('')}</div></div>`;
-  h += territoryView(code) + conflictView(code);
+  h += territoryView(code) + internalView(code) + conflictView(code);
   if (c.headOfState || c.headOfGovernment) {
     h += `<div><h3>${ns ? "Leadership" : "Leadership on 1 Oct 2026"}</h3><div class="leaders">${leader(c.headOfStateOffice, c.headOfState, 'Head of state')}${sameLeader ? '' : leader(c.headOfGovernmentOffice, c.headOfGovernment, 'Head of government')}</div>
       <p class="src">${c.leaderSource === 'checked' ? `Checked against news reports${c.leaderSourceUrl?.startsWith('http') ? ` · <a href="${esc(c.leaderSourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}` : 'Source: Wikidata'}</p></div>`;
@@ -495,6 +518,27 @@ function territoryView(code: string): string {
   return h + '</div>';
 }
 const fmtDeaths = (f: Conflict['fatalities']['y2026']) => (f ? f.n.toLocaleString('en-US') + (f.atLeast ? '+' : '') : 'no figure');
+/** Insurgency or civil war in a country (game model, seeded from the 1 Oct 2026 conflicts). */
+function internalView(code: string): string {
+  if (!st || !st.nations[code]) return '';
+  const ins = insurgencies(st)[code];
+  const civil = activeWars(st).find((w) => w.civil === code && !w.limited);
+  const n = st.nations[code];
+  const stab = `<div class="slider"><div class="lab"><span>Stability</span><b>${Math.round(n.stability)}</b></div><div class="meter" style="--c:${n.stability < 30 ? 'var(--bad)' : 'var(--accent)'}"><i style="width:${n.stability}%"></i></div>
+    <div class="base">Started at ${startStability(sc, code)} from the World Bank's political stability estimate (${sc.stability.year}${sc.stability.values[code] !== undefined ? `: ${sc.stability.values[code].toFixed(2)}` : ', none published: 50'}); changes are the game model.</div></div>`;
+  if (!ins && !civil) return code === st.player || n.stability < 35 ? `<div><h3>Internal security</h3>${stab}<p class="note">No armed insurgency.</p></div>` : '';
+  const d = insurgencyDrivers(sc, st, code);
+  const lvl = ins?.level || 0;
+  const label = lvl >= 55 ? 'Severe' : lvl >= 35 ? 'Serious' : lvl >= 15 ? 'Low-level' : 'Sporadic';
+  const mine = code === st.player;
+  const cd = ins?.cd && ins.cd > st.months ? ins.cd - st.months : 0;
+  return `<div><h3>Internal security</h3>${stab}
+    ${civil ? `<p class="note"><span class="tag war">Civil war</span> since ${fmtDate(civil.start)}: see the Military tab.</p>` : ''}
+    ${ins ? `<div class="slider"><div class="lab"><span>${esc(ins.name)}</span><b>${label} · ${Math.round(lvl)}</b></div><div class="meter" style="--c:var(--bad)"><i style="width:${lvl}%"></i></div>
+      <div class="base">${ins.real ? 'Ongoing on 1 Oct 2026' : 'Since ' + fmtDate(ins.since)} · heading for ${Math.round(d.target)}: ${d.parts.map((x) => `${esc(x.text)} ${x.v >= 0 ? '+' : ''}${x.v.toFixed(0)}`).join(' · ') || 'no drivers'}</div></div>` : ''}
+    ${mine && ins ? `<div class="row"><button class="btn small" data-pol="offensive" ${cd ? 'disabled' : ''}>Security offensive · 0.3% of GDP</button><button class="btn small" data-pol="talks" ${cd ? 'disabled' : ''}>Open peace talks</button>${cd ? `<span class="note">${cd} mo</span>` : ''}</div>` : ''}
+    <p class="src">Starting insurgencies: ${esc(sc.conflicts.source)}, in countries with a World Bank political stability estimate of −1 or below. Strength, growth and civil wars (at about 55 when a shock hits: a coup, a lost war, collapse or mass protests) are the game model.</p></div>`;
+}
 function conflictView(code: string): string {
   const list = conflictsOf(code).sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
   if (!list.length) return '';
@@ -615,10 +659,14 @@ function warCard(w: War) {
   const mine = w.attackers.includes(me) || w.defenders.includes(me);
   const occ = w.defenders.map((d) => ({ d, o: occupiedArea(sc, st!, d) })).filter((x) => x.o.km2 > 1);
   const exh = (c: string) => `<div class="slider"><div class="lab"><span>${esc(sc.countries[c]?.name || c)} war-weariness</span><b>${Math.round(w.exhaustion[c] || 0)}%</b></div><div class="meter" style="--c:var(--bad)"><i style="width:${w.exhaustion[c] || 0}%"></i></div></div>`;
-  return `<div class="war"><span class="tier" style="--c:${w.ended ? 'var(--good)' : '#d32f2f'}">${w.ended ? 'Ended ' + fmtDate(w.ended) : 'At war'}</span>
+  const goals = w.civil || w.limited ? [] : warGoals(sc, st!, w);
+  const kind = w.civil ? 'Civil war' : w.limited ? 'Border war' : 'At war';
+  return `<div class="war"><span class="tier" style="--c:${w.ended ? 'var(--good)' : w.limited ? 'var(--warn)' : '#d32f2f'}">${w.ended ? 'Ended ' + fmtDate(w.ended) : kind}</span>
     <b>${esc(w.name)}</b><span class="note">${w.origin === 'data' ? 'In progress on 1 Oct 2026' : 'Began ' + fmtDate(w.start)}</span>
     <div class="sides"><span>${side(w.attackers)}</span><span class="note">against</span><span>${side(w.defenders)}</span></div>
     ${occ.map((x) => `<span class="note">${esc(sc.countries[x.d]?.name)}: ${Math.round(x.o.km2).toLocaleString('en-US')} km² (${(x.o.share * 100).toFixed(1)}%) held by the other side</span>`).join('')}
+    ${!w.ended && w.limited ? `<span class="note">Strikes and shelling along the border, no ground taken; ends in about ${Math.max(0, (w.until ?? st!.months) - st!.months)} month(s) unless it escalates (game model).</span>` : ''}
+    ${!w.ended && goals.length ? `<span class="note">War goals: ${goals.slice(0, 6).map((g) => `${esc(sc.regions[g.region].name)} ${Math.round(g.held * 100)}%`).join(' · ')}${goals.length > 6 ? ` and ${goals.length - 6} more` : ''}. ${goals.every((g) => g.held >= 0.5) ? 'All held: the attackers would settle.' : 'An AI attacker settles once it holds half of each (game model).'}</span>` : ''}
     <span class="note">Casualties since Oct 2026 (killed and wounded, game model): ${[...w.attackers, ...w.defenders].filter((c) => w.casualties[c]).map((c) => `${esc(sc.countries[c]?.name)} ${people((w.casualties[c] || 0) * 1000)}`).join(' · ') || 'none yet'}</span>
     ${!w.ended && mine ? [...w.attackers, ...w.defenders].filter((c) => st!.nations[c]).slice(0, 4).map(exh).join('') : ''}
     ${!w.ended && mine ? `<span class="note">Peace on current lines: ${(w.attackers.includes(me) ? w.defenders : w.attackers).filter((c) => st!.nations[c]).slice(0, 4).map((c) => `${esc(sc.countries[c]?.name || c)} accepts at about ${Math.round(peaceThreshold(w, c))}% war-weariness (now ${Math.round(w.exhaustion[c] || 0)}%)`).join('; ')} (game model).</span>
@@ -800,7 +848,7 @@ let evBusy: AbortController | null = null;
 function eventsView(): string {
   const log = st!.directorLog || [];
   return `${versionBlock()}<div><h3>Steer the world</h3>
-    <p class="note">Type what should happen, e.g. "California secedes from the United States", "Germany demands Pomerania and Silesia from Poland", "coup in Venezuela", "Japan joins NATO". You see the changes before they apply. These are your scenario events, not real data.</p>
+    <p class="note">Type what should happen, e.g. "Poland becomes a kingdom", "California secedes from the United States", "civil war in Brazil", "Austria joins Germany", "Germany demands Silesia from Poland", "oil rises to $150", "Japan joins NATO". Several at once: separate them with a semicolon. You see the changes before they apply. These are your scenario events, not real data.</p>
     <textarea id="evtext" rows="3" placeholder="What happens next?">${esc(evText)}</textarea>
     <div class="row">
       <button class="btn small primary" data-ev="go" ${evBusy ? 'disabled' : ''}>${sampleFn ? 'Ask Claude' : 'Apply'}</button>
@@ -813,7 +861,7 @@ function eventsView(): string {
       <div class="row"><button class="btn small primary" data-ev="paste">Read reply</button><button class="btn small" data-ev="showprompt">Show prompt</button></div></div>` : ''}
     ${evPreview ? `<div class="evprev"><h3>This will happen</h3>${evPreview.summary ? `<p class="note">${esc(evPreview.summary)}</p>` : ''}
       <ul>${evPreview.checked.map((c) => `<li class="${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'} ${esc(c.text)}</li>`).join('')}</ul>
-      <div class="row"><button class="btn small primary" data-ev="apply" ${evPreview.checked.some((c) => c.ok) ? '' : 'disabled'}>Make it happen</button><button class="btn small" data-ev="cancel">Cancel</button></div></div>` : ''}
+      <div class="row"><button class="btn small primary" data-ev="apply" ${evPreview.checked.some((c) => c.ok) ? '' : 'disabled'}>Make it happen</button><button class="btn small" data-ev="cancel">Cancel</button>${sampleFn && !evPreview.summary ? '<button class="btn small" data-ev="claude">Ask Claude instead</button>' : ''}</div></div>` : ''}
     <p class="src">${sampleFn ? 'Claude reads your command on your own Claude account (it asks your permission the first time).' : sampleChecked ? 'Simple commands are read by the game itself. For anything else, copy the prompt into the Claude app; or open the game as a Claude artifact, where Claude reads commands directly.' : ''}</p></div>
     ${log.length ? `<div><h3>Your events</h3>${log.slice(0, 12).map((l) => `<p class="note"><b>${fmtDate(l.date)}</b> · ${esc(l.text)}</p>`).join('')}</div>` : ''}`;
 }
@@ -846,8 +894,14 @@ async function eventsAction(a: string) {
   if (a === 'go') {
     if (!evText.trim()) return;
     const local = parseLocal(sc, st, evText);
-    if (local && !sampleFn) { evPreview = { summary: '', checked: check(sc, st, local) }; evStatus = ''; renderSheet(); return; }
-    if (!sampleFn) { evStatus = 'The game cannot read that by itself. Use "Copy prompt for Claude".'; renderSheet(); return; }
+    // The game reads simple commands itself (instantly, and without using Claude).
+    if (local) { evPreview = { summary: '', checked: check(sc, st, local) }; evStatus = sampleFn ? 'Read by the game itself. Not what you meant? Use "Ask Claude instead".' : ''; renderSheet(); return; }
+    if (!sampleFn) { evStatus = localHint(sc, st, evText) + ' Or use "Copy prompt for Claude".'; renderSheet(); return; }
+    return eventsAction('claude');
+  }
+  if (a === 'claude') {
+    if (!evText.trim() || !sampleFn) return;
+    const local = parseLocal(sc, st, evText);
     evBusy = new AbortController(); evStatus = 'Thinking…'; evPreview = null; renderSheet();
     try {
       const v = await sampleFn.json(buildPrompt(sc, st, evText, true), { tools: claudeTools(sc, st), signal: evBusy.signal });
@@ -1039,7 +1093,7 @@ function runAction(action: DiploAction, target: string) {
 function relationsBlock(code: string): string {
   if (!st || code === st.player || !st.nations[code]) return '';
   const p = relationParts(sc, st, st.player, code);
-  const war = p.hostility?.level === 'war';
+  const war = p.hostility?.level === 'war' || p.war.now;
   const meName = esc(sc.countries[st.player].name);
   const reasons: string[] = [];
   if (p.voting !== null) reasons.push(`UN voting in 2025: ${p.voting >= 0 ? '+' : ''}${p.voting}`);
@@ -1050,6 +1104,8 @@ function relationsBlock(code: string): string {
   if (p.claims) reasons.push(`Territorial claims: ${p.claims}`);
   if (p.noRelations) reasons.push('No diplomatic relations: −30');
   if (p.hostility) reasons.push(`${p.hostility.level === 'war' ? 'At war' : 'Hostile'}: ${esc(p.hostility.note)}`);
+  if (p.war.now && p.hostility?.level !== 'war') reasons.push('At war since ' + p.war.since!.slice(0, 7) + ': at most −85');
+  if (p.war.past) reasons.push(`Past war: ${p.war.past} (fades over 15 years)`);
   if (p.changes) reasons.push(`Your actions since Oct 2026: ${p.changes >= 0 ? '+' : ''}${p.changes}`);
   const btn = (action: DiploAction, label: string, extra = '') => {
     const cd = cooldownLeft(st!, action, code);
@@ -1165,7 +1221,7 @@ function tick() {
         const relevant = (x: { involves: string[]; major?: boolean }) => x.major || x.involves.some((c) => c === st!.player || (allies.has(c) && x.involves.length > 1)) || x.involves.some((c) => (st!.nations[c]?.gdp || 0) > 1500);
         const world = [
           ...stepMonth(st, sc), ...diplomacyMonth(sc, st),
-          ...stepWars(sc, st).filter(relevant), ...aiMonth(sc, st).filter(relevant), ...unscMonth(sc, st).filter(relevant), ...politicsMonth(sc, st).filter(relevant), ...regionsMonth(sc, st).filter(relevant),
+          ...stepWars(sc, st).filter(relevant), ...aiMonth(sc, st).filter(relevant), ...unscMonth(sc, st).filter(relevant), ...politicsMonth(sc, st).filter(relevant), ...regionsMonth(sc, st).filter(relevant), ...insurgencyMonth(sc, st).filter(relevant),
         ].map((x) => ({ text: x.text, tone: x.tone }));
         st.date = next;
         recordHistory(st);
@@ -1217,6 +1273,9 @@ function migrate(g: GameState | null): GameState | null {
     // Saves from phase 6 (version 5): add regions (unrest from the 1 Oct 2026 movements).
     if ((g.version as number) === 5) { g.reg = initRegions(sc, g); g.version = 6; }
     if (g.version !== 6 || !g.pol || !g.reg) return null;
+    // Saves from before insurgencies and data-based stability: add them from the 1 Oct 2026 data.
+    if (!g.reg.ins) g.reg.ins = initInsurgencies(sc);
+    for (const [c, n] of Object.entries(g.nations)) n.stabilityBase ??= startStability(sc, c);
     registerStates(sc, g);
     return sc.countries[g.player] ? g : null;
   } catch { return null; }
@@ -1268,8 +1327,13 @@ function versionBlock(): string {
       <button class="btn small primary" data-act="loadcode">Load game</button></details></div>`;
 }
 
+let originalNames: Record<string, string> | null = null;
 function startGame(g: GameState) {
   st = g;
+  // Names changed by scenario events belong to that game only.
+  if (!originalNames) originalNames = Object.fromEntries(Object.values(sc.countries).map((c) => [c.code, c.name]));
+  for (const [c, nm] of Object.entries(originalNames)) if (sc.countries[c]) sc.countries[c].name = nm;
+  for (const [c, p] of Object.entries(st.pol || {})) if (p.renamed && sc.countries[c]) sc.countries[c].name = p.renamed;
   registerStates(sc, st);
   bindUnsc(st);
   st.war.truces ||= {};
@@ -1317,7 +1381,7 @@ document.addEventListener('click', (e) => {
   } else if (el.dataset.focus) {
     focus = el.dataset.focus; focusArea = null; focusRegion = null; tab = 'country'; sheetMin = false; globe.select(focus); globe.flyTo(focus); recolor(); renderSheet();
   } else if (el.dataset.act === 'lead' && pickCode) {
-    const g = newGame(sc, pickCode); g.diplo = initDiplomacy(sc); g.war = initWars(sc); g.unsc = initUnsc(); g.pol = initPolitics(sc); g.reg = initRegions(sc, g); startGame(g);
+    const g = newGame(sc, pickCode); g.diplo = initDiplomacy(sc); g.war = initWars(sc); g.unsc = initUnsc(); g.pol = initPolitics(sc); g.reg = initRegions(sc, g); g.reg.ins = initInsurgencies(sc); startGame(g);
   } else if (el.dataset.act === 'resume') {
     const g = loadSave(); if (g) startGame(g);
   } else if (el.dataset.act === 'home' && st) {
@@ -1352,6 +1416,9 @@ document.addEventListener('click', (e) => {
     focusRegion = null; paintWar(); renderSheet();
   } else if (el.dataset.act === 'allregions') {
     showAllRegions = !showAllRegions; renderSheet();
+  } else if ((el.dataset.pol === 'offensive' || el.dataset.pol === 'talks') && st) {
+    const r = insurgencyAction(sc, st, el.dataset.pol);
+    st.news.unshift({ date: st.date, text: r.text, tone: r.ok ? r.tone : 'bad' }); toast(r.text); save(); renderSheet();
   } else if (el.dataset.pol === 'snap' && st) {
     const r = callSnapElection(sc, st);
     st.news.unshift({ date: st.date, text: r.text, tone: r.ok ? undefined : 'bad' }); toast(r.text); save(); renderSheet();

@@ -84,6 +84,8 @@ export interface Nation {
   // Politics (MODEL: no comparable published series exists for every country)
   approval: number;
   stability: number;
+  /** Structural stability the country returns to (World Bank WGI at the start, then slowly follows events; game model). */
+  stabilityBase?: number;
   // Armed forces
   active: number;
   reserve: number;
@@ -124,6 +126,11 @@ export interface GameState {
 const num = (c: Country, k: keyof Country['stats']) => c.stats[k]?.v;
 const recent = (c: Country, k: keyof Country['stats'], minYear = 2012) => { const s = c.stats[k]; return s && s.y >= minYear ? s.v : undefined; };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+/** MODEL: WGI political stability (−2.5 … +2.5) mapped to 0–100; 50 where there is no estimate. */
+export function startStability(sc: Scenario, code: string) {
+  const v = sc.stability?.values[code];
+  return v === undefined ? 50 : Math.round(clamp(55 + 18 * v, 5, 92));
+}
 
 /** MODEL: a single fundamentals score for credit quality; lower is better (in rating notches). */
 function creditScore(gdpPc: number, debtPct: number, deficitPct: number, inflation: number, stability: number) {
@@ -211,7 +218,7 @@ export function createNation(c: Country, sc: Scenario): Nation | null {
   const policyRate = pr ? pr.rate : clamp(1 + inflation + 0.5 * (inflation - 2), 0, 60);
   prov.policyRate = pr ? 'data' : 'estimate';
   const gdpPc = (gdp * 1e9) / (pop * 1e6);
-  const modelScore = creditScore(gdpPc, debtPct, expenditure - revenue, inflation, 60);
+  const modelScore = creditScore(gdpPc, debtPct, expenditure - revenue, inflation, startStability(sc, c.code));
   const rated = startingRating(sc, c.code);
   const ratingIdx = rated ? rated.idx : clamp(Math.round(modelScore), 0, 20);
 
@@ -249,7 +256,8 @@ export function createNation(c: Country, sc: Scenario): Nation | null {
     },
     provenance: prov,
     approval: 50,
-    stability: 60,
+    stability: startStability(sc, c.code),
+    stabilityBase: startStability(sc, c.code),
     active,
     reserve: num(c, 'reserveTroops') ?? 0,
     paramilitary: num(c, 'paramilitary') ?? 0,
@@ -467,7 +475,8 @@ function stepNation(sc: Scenario, st: GameState, n: Nation, isPlayer: boolean, t
     - 0.15 * dRate
     // Extra debt slows growth; the IMF trend already reflects the debt a country starts with.
     - Math.min(2, Math.max(0, dp - Math.max(110, b.debtPct)) * 0.02)
-    - (n.stability < 30 ? (30 - n.stability) * 0.05 : 0);
+    // Instability beyond the country's usual level (already in the IMF trend) costs growth.
+    - Math.max(0, Math.min(30, n.stabilityBase ?? 60) - n.stability) * 0.05;
   if (n.readiness < 20) g -= 0.2;
   n.lastGrowth = g;
   const prevGdp = n.gdp;
@@ -535,7 +544,11 @@ function stepNation(sc: Scenario, st: GameState, n: Nation, isPlayer: boolean, t
     - 0.55 * dt('income') - 0.7 * dt('vat') - 0.12 * dt('corporate') - 0.25 * dt('tariff')
     - 2.5 * u - 0.8 * (n.inflation - inflTrend) + 1.2 * (g - trend);
   n.approval += (Math.max(2, Math.min(98, appr)) - n.approval) * (isPlayer ? 0.18 : 0.1);
-  n.stability += (Math.max(5, Math.min(95, 30 + n.approval * 0.6)) - n.stability) * 0.08;
+  // Stability (MODEL): the country's structural level, moved by approval; wars, insurgencies and
+  // unrest push it down elsewhere. The structural level itself slowly follows what happens.
+  const sb = (n.stabilityBase ??= 60);
+  n.stability += (clamp(sb + (n.approval - 50) * 0.5, 3, 97) - n.stability) * 0.08;
+  n.stabilityBase = sb + (n.stability - sb) * 0.005;
 }
 
 export function recordHistory(st: GameState) {
